@@ -1,7 +1,0 @@
-id: webrtc_bridge
-name: webrtc_bridge
-variables:
-  - name: SIGNALING_URL
-    description: Vercel Hono signaling endpoint
-  - name: AUTO_RECONNECT
-    description: Auto recreate room on disconnect (true/false)
