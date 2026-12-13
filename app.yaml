@@ -1,6 +1,6 @@
 name: rhythm-game
 description: ""
-ports: []
+ports: ["50000-50009:50000-50009/udp"]
 bricks:
 - webrtc_bridge:
     variables:
