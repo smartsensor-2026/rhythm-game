@@ -1,10 +1,10 @@
 # Python game prototype
 
-`game_engine.py` contains the deterministic two-player match rules. Each tank
-starts with 3 HP. A hit removes 1 HP from the opponent, a miss leaves HP
-unchanged, and either result advances the turn. The match ends when a tank
-reaches 0 HP. The hardware entry point currently treats a sensor hit as a
-successful shot; the mock device can simulate hits and misses.
+`game_engine.py` is the authoritative deterministic rules engine. It generates
+a seeded destructible terrain profile, handles movement and jumping, simulates
+projectile trajectories, applies blast damage, and ends the match on a win or
+draw. The hardware entry point maps a shock-sensor event to firing; browser
+commands are applied by the same engine.
 
 Run the mock device interactively from this directory:
 
@@ -12,14 +12,17 @@ Run the mock device interactively from this directory:
 python mock_device.py
 ```
 
-Enter `h` for a hit, `m` for a miss, or `q` to quit. To emit the deterministic
-P1-win match as JSON Lines for integration tests, run:
+Enter `left`, `right`, `jump-left`, `jump-right`, `aim-left`, `aim-right`,
+`power-down`, `power-up`, or `fire`. Enter `q` to quit.
+
+The local E2E runner starts the mock Arduino as a JSON Lines process:
 
 ```powershell
-python mock_device.py --scenario p1-wins --jsonl
+python mock_device.py --server --seed 1
 ```
 
-Run the focused tests with:
+The process emits an initial state and accepts `game_command` JSON Lines on
+stdin. Run the focused tests with:
 
 ```powershell
 python -m unittest -v test_game_engine.py

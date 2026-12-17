@@ -4,85 +4,170 @@ from game_engine import GameEngine
 
 
 class GameEngineTests(unittest.TestCase):
-    def test_starts_with_two_full_health_tanks_and_player_one_active(self):
+    def test_initial_state_has_seeded_map_and_two_full_health_tanks(self):
+        game = GameEngine(seed=42)
+        state = game.state
+
+        self.assertEqual(len(state["terrain"]), GameEngine.WIDTH)
+        self.assertEqual(state["status"], "player_turn")
+        self.assertEqual(state["active_player"], "P1")
+        self.assertEqual(state["players"]["P1"]["hp"], 100)
+        self.assertEqual(state["players"]["P2"]["hp"], 100)
+        self.assertEqual(state["players"]["P1"]["x"], 80)
+        self.assertEqual(state["players"]["P2"]["x"], 560)
+
+    def test_same_seed_generates_same_terrain(self):
+        first = GameEngine(seed=42)
+        second = GameEngine(seed=42)
+        other_seed = GameEngine(seed=43)
+
+        self.assertEqual(first.state["terrain"], second.state["terrain"])
+        self.assertNotEqual(first.state["terrain"], other_seed.state["terrain"])
+
+    def test_movement_spends_budget_and_jump_uses_only_horizontal_distance(self):
         game = GameEngine()
 
+        event = game.jump(1)
+        self.assertEqual(event["distance"], 24)
+        self.assertEqual(game.state["players"]["P1"]["move_remaining"], 56)
+        self.assertFalse(game.state["players"]["P1"]["jump_available"])
+
+        for _ in range(7):
+            game.move(1)
+        state = game.state["players"]["P1"]
+        self.assertEqual(state["move_remaining"], 0)
+        self.assertEqual(state["x"], 160)
+
+        with self.assertRaises(ValueError):
+            game.jump(1)
+
+    def test_movement_stops_at_a_steep_terrain_edge(self):
+        game = GameEngine()
+        game._terrain[81] = game._terrain[80] - GameEngine.CLIMB_LIMIT - 1
+
+        event = game.move(1)
+
+        self.assertEqual(event["distance"], 0)
+        self.assertEqual(game.state["players"]["P1"]["x"], 80)
         self.assertEqual(
-            game.state,
-            {
-                "status": "playing",
-                "turn": 1,
-                "active_player": "P1",
-                "players": {"P1": {"hp": 3}, "P2": {"hp": 3}},
-                "winner": None,
-            },
+            game.state["players"]["P1"]["move_remaining"],
+            GameEngine.MOVE_BUDGET,
         )
 
-    def test_hit_damages_opponent_and_advances_turn(self):
+    def test_move_climb_limit_applies_to_the_whole_step(self):
+        game = GameEngine()
+        for offset, height in enumerate(range(358, 342, -2), start=1):
+            game._terrain[80 + offset] = height
+
+        event = game.move(1)
+
+        self.assertEqual(event["distance"], 6)
+        self.assertEqual(game.state["players"]["P1"]["x"], 86)
+
+    def test_jump_clears_a_wall_within_the_jump_arc(self):
+        game = GameEngine()
+        for x in range(88, 96):
+            game._terrain[x] = 330
+
+        event = game.jump(1)
+
+        self.assertEqual(event["distance"], GameEngine.JUMP_DISTANCE)
+        self.assertEqual(game.state["players"]["P1"]["x"], 104)
+
+    def test_jump_stops_at_a_wall_above_its_arc(self):
+        game = GameEngine()
+        for x in range(88, 96):
+            game._terrain[x] = 300
+
+        event = game.jump(1)
+
+        self.assertLess(event["distance"], GameEngine.JUMP_DISTANCE)
+        self.assertLess(game.state["players"]["P1"]["x"], 88)
+
+    def test_aim_and_power_are_clamped(self):
         game = GameEngine()
 
-        event = game.apply_shot(GameEngine.HIT)
-        self.assertEqual(
-            event,
-            {
-                "type": "shot_resolved",
-                "turn": 1,
-                "actor": "P1",
-                "outcome": "hit",
-                "target": "P2",
-                "target_hp": 2,
-                "winner": None,
-            },
-        )
+        game.adjust_aim(1000)
+        game.adjust_power(1000)
+        self.assertEqual(game.state["players"]["P1"]["angle"], GameEngine.MAX_ANGLE)
+        self.assertEqual(game.state["players"]["P1"]["power"], 100)
 
+        game.adjust_aim(-1000)
+        game.adjust_power(-1000)
+        self.assertEqual(game.state["players"]["P1"]["angle"], GameEngine.MIN_ANGLE)
+        self.assertEqual(game.state["players"]["P1"]["power"], 0)
+
+    def test_default_projectile_hits_opponent_and_carves_terrain(self):
+        game = GameEngine()
+        terrain_before = game.state["terrain"]
+
+        event = game.fire()
+        state = game.state
+
+        self.assertEqual(event["impact_type"], "P2")
+        self.assertEqual(event["damage"], {"P1": 0, "P2": 40})
+        self.assertEqual(state["players"]["P2"]["hp"], 60)
+        self.assertEqual(state["active_player"], "P2")
+        self.assertEqual(state["turn"], 2)
+        self.assertNotEqual(state["terrain"], terrain_before)
+        self.assertTrue(event["trace"])
+
+    def test_shot_outside_map_resolves_without_damage(self):
+        game = GameEngine()
+        game._players["P1"]["x"] = 5
+        game._players["P1"]["facing"] = -1
+
+        event = game.fire()
+
+        self.assertEqual(event["impact_type"], "out_of_bounds")
+        self.assertEqual(event["damage"], {"P1": 0, "P2": 0})
         self.assertEqual(game.state["active_player"], "P2")
-        self.assertEqual(game.state["turn"], 2)
 
-    def test_miss_advances_turn_without_damage(self):
+    def test_both_tanks_dying_in_one_blast_is_a_draw(self):
+        game = GameEngine()
+        game._players["P1"]["x"] = 540
+        game._players["P1"]["hp"] = 20
+        game._players["P2"]["hp"] = 20
+        game.adjust_aim(-33)
+        game.adjust_power(-100)
+
+        event = game.fire()
+        state = game.state
+
+        self.assertEqual(event["impact_type"], "P2")
+        self.assertEqual(state["status"], "game_over")
+        self.assertTrue(state["draw"])
+        self.assertIsNone(state["winner"])
+        self.assertIsNone(state["active_player"])
+
+    def test_full_physics_match_can_end_with_p1_winning(self):
         game = GameEngine()
 
-        event = game.apply_shot(GameEngine.MISS)
-
-        self.assertEqual(
-            event,
-            {
-                "type": "shot_resolved",
-                "turn": 1,
-                "actor": "P1",
-                "outcome": "miss",
-                "target": "P2",
-                "target_hp": 3,
-                "winner": None,
-            },
-        )
-
-        self.assertEqual(game.state["players"]["P2"]["hp"], 3)
-        self.assertEqual(game.state["active_player"], "P2")
-
-    def test_three_hits_finish_match_and_reject_more_shots(self):
-        game = GameEngine()
-
-        game.apply_shot(GameEngine.HIT)
-        game.apply_shot(GameEngine.MISS)
-        game.apply_shot(GameEngine.HIT)
-        game.apply_shot(GameEngine.MISS)
-        event = game.apply_shot(GameEngine.HIT)
+        game.fire()
+        game.adjust_aim(-33)
+        game.adjust_power(-100)
+        game.fire()
+        game.adjust_aim(-13)
+        game.fire()
+        event = game.fire()
 
         self.assertEqual(event["winner"], "P1")
-        self.assertEqual(game.state["status"], GameEngine.FINISHED)
-        self.assertIsNone(game.state["active_player"])
+        self.assertEqual(game.state["status"], "game_over")
+        self.assertFalse(game.state["draw"])
         self.assertEqual(game.state["players"]["P2"]["hp"], 0)
         with self.assertRaises(ValueError):
-            game.apply_shot(GameEngine.HIT)
+            game.fire()
 
-    def test_rejects_unknown_shot_outcome_without_changing_state(self):
+    def test_rejects_invalid_command_without_changing_state(self):
         game = GameEngine()
-        initial_state = game.state
+        initial = game.state
 
         with self.assertRaises(ValueError):
-            game.apply_shot("critical")
+            game.apply_command(
+                {"type": "game_command", "action": "move", "direction": 0}
+            )
 
-        self.assertEqual(game.state, initial_state)
+        self.assertEqual(game.state, initial)
 
 
 if __name__ == "__main__":
