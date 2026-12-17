@@ -12,6 +12,7 @@ draw. `sensor_controller.py` maps Arduino sensor samples to game actions:
 - D3 active-low button: jump
 
 The browser displays game state and can send commands only for the P2 bot.
+Each new WebRTC client connection starts a fresh match and resets sensor mode.
 
 Run the mock device interactively from this directory:
 

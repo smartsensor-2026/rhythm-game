@@ -1,11 +1,9 @@
 import json
 from arduino.app_utils import App, Bridge
-from game_engine import GameEngine
-from sensor_controller import GameSensorController
+from game_session import GameSession
 from webrtc_bridge import WebRTCBridge
 
-game = GameEngine()
-sensor_controller = GameSensorController()
+session = GameSession()
 game_connected = False
 
 
@@ -33,10 +31,11 @@ def on_ready(room_code: str):
 @rtc.on_connect
 def on_connect():
     global game_connected
+    session.reset()
     game_connected = True
     print("[WebRTC] Client Connected!")
     Bridge.call("show_room_code", "OK")
-    send_game_packet(game.message())
+    send_game_packet(session.game.message())
 
 
 @rtc.on_disconnect
@@ -57,12 +56,12 @@ def on_message(data: str, channel: str):
 
     if isinstance(command, dict) and command.get("type") == "game_settings":
         try:
-            sensor_controller.set_game_mode(command.get("game_mode"))
+            session.sensors.set_game_mode(command.get("game_mode"))
         except ValueError as error:
             packet = {
                 "type": "game_error",
                 "error": str(error),
-                "state": game.state,
+                "state": session.game.state,
             }
         else:
             packet = {
@@ -73,20 +72,20 @@ def on_message(data: str, channel: str):
         return
 
     if isinstance(command, dict) and command.get("type") == "game_command":
-        if not sensor_controller.allows_remote_game_command(game):
+        if not session.sensors.allows_remote_game_command(session.game):
             packet = {
                 "type": "game_error",
                 "error": "Remote game commands are reserved for the P2 bot.",
-                "state": game.state,
+                "state": session.game.state,
             }
         else:
             try:
-                packet = game.apply_command(command)
+                packet = session.game.apply_command(command)
             except ValueError as error:
                 packet = {
                     "type": "game_error",
                     "error": str(error),
-                    "state": game.state,
+                    "state": session.game.state,
                 }
         send_game_packet(packet)
         return
@@ -99,7 +98,7 @@ def send_sensor_error(error):
     send_game_packet({
         "type": "game_error",
         "error": str(error),
-        "state": game.state,
+        "state": session.game.state,
     })
 
 
@@ -111,8 +110,8 @@ def on_analog_input(data: str):
         sample = json.loads(data)
         if not isinstance(sample, dict):
             raise ValueError("Analog sensor sample must be a JSON object.")
-        packets = sensor_controller.process_analog(
-            game,
+        packets = session.sensors.process_analog(
+            session.game,
             sample.get("x"),
             sample.get("y"),
             sample.get("power"),
@@ -130,7 +129,7 @@ def on_shock_hit():
         return
 
     try:
-        packet = sensor_controller.fire(game)
+        packet = session.sensors.fire(session.game)
     except ValueError as error:
         send_sensor_error(error)
         return
@@ -144,7 +143,7 @@ def on_jump():
         return
 
     try:
-        packet = sensor_controller.jump(game)
+        packet = session.sensors.jump(session.game)
     except ValueError as error:
         send_sensor_error(error)
         return
