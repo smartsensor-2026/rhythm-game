@@ -1,3 +1,4 @@
+import json
 import time
 from arduino.app_utils import App, Bridge
 from game_engine import GameEngine
@@ -23,6 +24,10 @@ def on_ready(room_code: str):
 def on_connect():
     print("[WebRTC] Client Connected!")
     Bridge.call("show_room_code", "OK")
+    rtc.send(
+        json.dumps(game.message(), separators=(",", ":")),
+        channel="reliable",
+    )
 
 
 @rtc.on_disconnect
@@ -38,13 +43,16 @@ def on_message(data: str, channel: str):
 
 
 def on_shock_hit():
-    event = game.apply_sensor_hit()
-    print(
-        f"[Game] {event['actor']} input on turn {event['turn']}; "
-        f"next: {event['next_player']} (turn {event['next_turn']})"
+    if game.state["status"] != GameEngine.PLAYING:
+        print("[Game] Ignoring sensor input after the match has finished.")
+        return
+
+    event = game.apply_shot(GameEngine.HIT)
+    print(f"[Game] {event['actor']} shot: {event['outcome']}")
+    rtc.send(
+        json.dumps(game.message(event), separators=(",", ":")),
+        channel="reliable",
     )
-    # 웹 클라이언트 프로토콜을 함께 갱신하기 전까지 기존 메시지 형식을 유지한다.
-    rtc.send(f"H:{int(time.time() * 1000)}", channel="fast")
 
 
 Bridge.provide("on_hit", on_shock_hit)
