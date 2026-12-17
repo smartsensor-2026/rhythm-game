@@ -73,6 +73,8 @@ def main():
         parser.error("--interval must not be negative")
     if args.jsonl and not args.scenario:
         parser.error("--jsonl requires --scenario")
+    if args.scenario and not args.jsonl:
+        parser.error("--scenario requires --jsonl")
 
     if args.scenario == "p1-wins":
         run_scenario(args.interval)
