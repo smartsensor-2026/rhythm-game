@@ -4,8 +4,18 @@
 ArduinoLEDMatrix matrix;
 
 const int SHOCK_PIN = 2;
+const int JUMP_PIN = 3;
+const int JOYSTICK_X_PIN = A0;
+const int JOYSTICK_Y_PIN = A1;
+const int POWER_POT_PIN = A2;
 const unsigned long DEBOUNCE_MS = 35;
+const unsigned long JUMP_DEBOUNCE_MS = 35;
+const unsigned long SENSOR_SAMPLE_INTERVAL_MS = 50;
 unsigned long lastHitTime = 0;
+unsigned long lastJumpTime = 0;
+unsigned long lastSensorSampleTime = 0;
+int previousShockState = LOW;
+int previousJumpState = HIGH;
 
 uint8_t frame[8][13] = {0};
 
@@ -81,6 +91,11 @@ void on_web_cmd(String cmd) {
 
 void setup() {
   pinMode(SHOCK_PIN, INPUT);
+  pinMode(JUMP_PIN, INPUT_PULLUP);
+  previousShockState = digitalRead(SHOCK_PIN);
+  previousJumpState = digitalRead(JUMP_PIN);
+  lastHitTime = millis();
+  lastJumpTime = lastHitTime;
   matrix.begin();
   drawTwoChars('-', '-');
 
@@ -92,11 +107,36 @@ void setup() {
 void loop() {
   Bridge.update();
 
-  if (digitalRead(SHOCK_PIN) == HIGH) {
-    unsigned long now = millis();
-    if (now - lastHitTime > DEBOUNCE_MS) {
+  unsigned long now = millis();
+  int shockState = digitalRead(SHOCK_PIN);
+  if (shockState == HIGH && previousShockState == LOW) {
+    if (now - lastHitTime >= DEBOUNCE_MS) {
       lastHitTime = now;
       Bridge.call("on_hit");
     }
+  }
+  previousShockState = shockState;
+
+  int jumpState = digitalRead(JUMP_PIN);
+  if (
+    jumpState == LOW &&
+    previousJumpState == HIGH &&
+    now - lastJumpTime >= JUMP_DEBOUNCE_MS
+  ) {
+    lastJumpTime = now;
+    Bridge.call("on_jump");
+  }
+  previousJumpState = jumpState;
+
+  if (now - lastSensorSampleTime >= SENSOR_SAMPLE_INTERVAL_MS) {
+    lastSensorSampleTime = now;
+    String sample = "{\"x\":";
+    sample += analogRead(JOYSTICK_X_PIN);
+    sample += ",\"y\":";
+    sample += analogRead(JOYSTICK_Y_PIN);
+    sample += ",\"power\":";
+    sample += analogRead(POWER_POT_PIN);
+    sample += "}";
+    Bridge.call("on_analog_input", sample);
   }
 }

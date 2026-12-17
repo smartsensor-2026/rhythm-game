@@ -3,6 +3,7 @@ import json
 import sys
 
 from game_engine import GameEngine
+from sensor_controller import GameSensorController
 
 
 INTERACTIVE_COMMANDS = {
@@ -22,23 +23,57 @@ def emit(packet):
     print(json.dumps(packet, separators=(",", ":")), flush=True)
 
 
+def apply_server_input(game, sensors, command):
+    if not isinstance(command, dict):
+        raise ValueError("Command must be a JSON object.")
+
+    if command.get("type") == "game_settings":
+        game_mode = command.get("game_mode")
+        sensors.set_game_mode(game_mode)
+        return [{"type": "game_settings_ack", "game_mode": game_mode}]
+
+    if command.get("type") == "sensor_input":
+        sensor = command.get("sensor")
+        if sensor == "analog":
+            return sensors.process_analog(
+                game,
+                command.get("x"),
+                command.get("y"),
+                command.get("power"),
+            )
+        if sensor == "jump":
+            packet = sensors.jump(game)
+        elif sensor == "fire":
+            packet = sensors.fire(game)
+        else:
+            raise ValueError(f"Unknown sensor input: {sensor!r}.")
+        return [packet] if packet is not None else []
+
+    if command.get("type") == "game_command":
+        if not sensors.allows_remote_game_command(game):
+            raise ValueError("Remote game commands are reserved for the P2 bot.")
+        return [game.apply_command(command)]
+
+    raise ValueError(f"Unknown input type: {command.get('type')!r}.")
+
+
 def run_server(seed):
     game = GameEngine(seed=seed)
+    sensors = GameSensorController()
     emit(game.message())
 
     for line in sys.stdin:
         try:
             command = json.loads(line)
-            if not isinstance(command, dict):
-                raise ValueError("Command must be a JSON object.")
-            packet = game.apply_command(command)
+            packets = apply_server_input(game, sensors, command)
         except (json.JSONDecodeError, ValueError) as error:
-            packet = {
+            packets = [{
                 "type": "game_error",
                 "error": str(error),
                 "state": game.state,
-            }
-        emit(packet)
+            }]
+        for packet in packets:
+            emit(packet)
 
 
 def run_interactive(seed):
