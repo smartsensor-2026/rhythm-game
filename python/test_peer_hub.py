@@ -1,0 +1,64 @@
+import json
+import unittest
+
+from game_session import GameSession
+from peer_hub import PeerHub
+
+
+class PeerHubTests(unittest.TestCase):
+    def setUp(self):
+        self.session = GameSession()
+        self.hub = PeerHub(self.session)
+        self.browser_messages = []
+        self.p2_messages = []
+
+    def _decode(self, raw_list):
+        return [json.loads(item) for item in raw_list]
+
+    def test_registering_second_arduino_does_not_reset_active_match(self):
+        self.hub.register_peer("browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator")
+        self.hub.handle_message("browser-1", json.dumps({"type": "lobby_start", "seed": 1}))
+        self.hub.handle_local_fire()
+        turn_before = self.session.game.state["turn"]
+
+        peer = self.hub.register_peer("arduino-p2", self.p2_messages.append, kind="arduino", preferred_role="P2")
+
+        self.assertEqual(peer["role"], "P2")
+        self.assertEqual(self.session.game.state["turn"], turn_before)
+        self.assertEqual(self.session.phase, "playing")
+
+    def test_versus_arduino_restricts_sensor_actions_to_each_players_turn(self):
+        self.hub.register_peer("browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator")
+        self.hub.register_peer("arduino-p2", self.p2_messages.append, kind="arduino", preferred_role="P2")
+        self.hub.handle_message("browser-1", json.dumps({"type": "lobby_settings", "game_mode": "versus-arduino"}))
+        self.hub.handle_message("browser-1", json.dumps({"type": "lobby_start", "seed": 1}))
+
+        # P1 턴에는 P2 아두이노 입력이 무시된다.
+        self.hub.handle_message("arduino-p2", json.dumps({"type": "sensor_input", "event": "fire"}))
+        self.assertEqual(self.session.game.state["active_player"], "P1")
+
+        # 호스트(P1) 발사 후 P2 턴으로 넘어간다.
+        self.hub.handle_local_fire()
+        self.assertEqual(self.session.game.state["active_player"], "P2")
+
+        # P2 턴에는 호스트(P1) 입력이 무시되고 P2 아두이노 입력만 반영된다.
+        self.hub.handle_local_fire()
+        self.assertEqual(self.session.game.state["active_player"], "P2")
+
+        self.hub.handle_message("arduino-p2", json.dumps({"type": "sensor_input", "event": "fire"}))
+        self.assertEqual(self.session.game.state["active_player"], "P1")
+
+    def test_lobby_start_broadcasts_lobby_and_game_state_to_all_peers(self):
+        self.hub.register_peer("browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator")
+        self.browser_messages.clear()
+
+        self.hub.handle_message("browser-1", json.dumps({"type": "lobby_start", "seed": 42}))
+        decoded = self._decode(self.browser_messages)
+
+        self.assertEqual([msg["type"] for msg in decoded], ["lobby_state", "game_state"])
+        self.assertEqual(decoded[0]["phase"], "playing")
+        self.assertEqual(decoded[1]["state"]["seed"], 42)
+
+
+if __name__ == "__main__":
+    unittest.main()
