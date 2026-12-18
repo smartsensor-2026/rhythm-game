@@ -1,3 +1,0 @@
-[submodule "bricks/webrtc_bridge"]
-	path = bricks/webrtc_bridge
-	url = https://github.com/smartsensor-2026/rtc-bridge-go
