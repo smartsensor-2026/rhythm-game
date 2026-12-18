@@ -1,7 +1,7 @@
 import json
 from arduino.app_utils import App, Bridge
 from game_session import GameSession
-from webrtc_bridge import WebRTCBridge
+from webrtc import WebRTCBridge
 
 session = GameSession()
 game_connected = False

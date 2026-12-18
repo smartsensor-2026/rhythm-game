@@ -3,7 +3,7 @@ description: ""
 ports: 
   - 50000
 bricks:
-- webrtc_bridge:
+- webrtc:
     variables:
       AUTO_RECONNECT: "true"
       SIGNALING_URL: https://rhythm-game-client.vercel.app/
