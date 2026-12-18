@@ -7,7 +7,8 @@ class GameSensorController:
     ANALOG_MAX = 1023
     AXIS_REPEAT_SECONDS = 0.1
     POWER_STEP = 5
-    GAME_MODES = ("versus-player", "versus-bot")
+    GAME_MODES = ("versus-player", "versus-bot", "versus-arduino")
+    PLAYER_IDS = ("P1", "P2")
 
     def __init__(self, clock=time.monotonic):
         self._clock = clock
@@ -15,30 +16,33 @@ class GameSensorController:
         self._axis_directions = {"move": 0, "aim": 0}
         self._axis_times = {"move": None, "aim": None}
 
+    @property
+    def game_mode(self):
+        return self._game_mode
+
     def set_game_mode(self, game_mode):
         if game_mode not in self.GAME_MODES:
             raise ValueError("Unknown game mode.")
         self._game_mode = game_mode
         self._reset_axis_inputs()
 
-    def allows_remote_game_command(self, game):
+    def allows_remote_game_command(self, game, actor=None):
         state = game.state
-        return (
-            self._game_mode == "versus-bot"
-            and state["status"] == "player_turn"
-            and state["active_player"] == "P2"
-        )
+        if state["status"] != "player_turn" or state["active_player"] is None:
+            return False
+        if self._game_mode == "versus-bot":
+            return state["active_player"] == "P2" and (actor is None or actor == "P2")
+        if self._game_mode == "versus-arduino":
+            return actor in self.PLAYER_IDS and state["active_player"] == actor
+        return False
 
-    def process_analog(self, game, x, y, power, now=None):
+    def process_analog(self, game, x, y, power, now=None, bound_player=None):
         self._validate_analog_value(x, "X axis")
         self._validate_analog_value(y, "Y axis")
         self._validate_analog_value(power, "Power")
 
         state = game.state
-        if state["status"] != "player_turn" or state["active_player"] is None:
-            self._reset_axis_inputs()
-            return []
-        if self._is_bot_turn(state):
+        if not self._can_control_turn(state, bound_player):
             self._reset_axis_inputs()
             return []
 
@@ -80,11 +84,9 @@ class GameSensorController:
 
         return packets
 
-    def jump(self, game):
+    def jump(self, game, bound_player=None):
         state = game.state
-        if state["status"] != "player_turn" or state["active_player"] is None:
-            return None
-        if self._is_bot_turn(state):
+        if not self._can_control_turn(state, bound_player):
             return None
 
         player = state["players"][state["active_player"]]
@@ -94,17 +96,24 @@ class GameSensorController:
             "direction": player["facing"],
         })
 
-    def fire(self, game):
+    def fire(self, game, bound_player=None):
         state = game.state
-        if state["status"] != "player_turn" or state["active_player"] is None:
-            return None
-        if self._is_bot_turn(state):
+        if not self._can_control_turn(state, bound_player):
             return None
 
         return game.apply_command({
             "type": "game_command",
             "action": "fire",
         })
+
+    def _can_control_turn(self, state, bound_player=None):
+        if state["status"] != "player_turn" or state["active_player"] is None:
+            return False
+        if self._is_bot_turn(state):
+            return False
+        if self._game_mode == "versus-arduino" and bound_player is not None:
+            return state["active_player"] == bound_player
+        return True
 
     def _is_bot_turn(self, state):
         return (
