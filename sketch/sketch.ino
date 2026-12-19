@@ -45,10 +45,10 @@ void onEncoderInterrupt() {
   // KY-040 등 일반 엔코더는 한 클릭당 4상태 변화 (2상태 엔코더면 4 -> 2)
   if (encoderAccum >= 4) {
     encoderAccum = 0;
-    encoderSteps++;
+    encoderSteps--;
   } else if (encoderAccum <= -4) {
     encoderAccum = 0;
-    encoderSteps--;
+    encoderSteps++;
   }
 }
 
