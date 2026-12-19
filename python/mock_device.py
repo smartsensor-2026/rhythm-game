@@ -57,15 +57,37 @@ def apply_server_input(game, sensors, command):
     raise ValueError(f"Unknown input type: {command.get('type')!r}.")
 
 
-def run_server(seed):
+def run_server(seed, wait_for_start=False):
     game = GameEngine(seed=seed)
     sensors = GameSensorController()
-    emit(game.message())
+    if wait_for_start:
+        emit({
+            "type": "lobby_state",
+            "phase": "lobby",
+            "game_mode": sensors.game_mode,
+            "peers": [],
+        })
+    else:
+        emit(game.message())
 
     for line in sys.stdin:
         try:
             command = json.loads(line)
-            packets = apply_server_input(game, sensors, command)
+            if (
+                wait_for_start
+                and isinstance(command, dict)
+                and command.get("type") == "lobby_start"
+            ):
+                game = GameEngine(seed=seed)
+                emit({
+                    "type": "lobby_state",
+                    "phase": "playing",
+                    "game_mode": sensors.game_mode,
+                    "peers": [],
+                })
+                packets = [game.message()]
+            else:
+                packets = apply_server_input(game, sensors, command)
         except (json.JSONDecodeError, ValueError) as error:
             packets = [{
                 "type": "game_error",
@@ -116,11 +138,16 @@ def main():
         action="store_true",
         help="read game_command JSON Lines from stdin and emit game state JSON Lines",
     )
+    parser.add_argument(
+        "--wait-for-start",
+        action="store_true",
+        help="wait for a lobby_start command before emitting the initial game state",
+    )
     parser.add_argument("--seed", type=int, default=GameEngine.DEFAULT_SEED)
     args = parser.parse_args()
 
     if args.server:
-        run_server(args.seed)
+        run_server(args.seed, wait_for_start=args.wait_for_start)
     else:
         run_interactive(args.seed)
 

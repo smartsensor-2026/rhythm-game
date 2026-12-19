@@ -32,6 +32,19 @@ def send_guest_input(packet):
     bridge.send(json.dumps(packet, separators=(",", ":")), channel="reliable")
 
 
+def send_to_browser(peer_id, payload):
+    packet = json.loads(payload)
+    if packet.get("type") == "lobby_state":
+        print(f"[WebRTC:{peer_id} ->] lobby_state phase={packet.get('phase')}")
+    elif packet.get("type") == "game_state":
+        state = packet.get("state", {})
+        print(
+            f"[WebRTC:{peer_id} ->] game_state "
+            f"turn={state.get('turn')} active_player={state.get('active_player')}"
+        )
+    bridge.send(payload, channel="reliable", peer_id=peer_id)
+
+
 @bridge.on_ready
 def on_ready(code: str):
     print(f"[WebRTC] Room Ready: {code}")
@@ -53,13 +66,10 @@ def on_connect(peer_id: str):
         })
         return
 
+    Bridge.call("show_room_code", "OK")
     hub.register_peer(
         peer_id,
-        lambda payload, target=peer_id: bridge.send(
-            payload,
-            channel="reliable",
-            peer_id=target,
-        ),
+        lambda payload, target=peer_id: send_to_browser(target, payload),
         kind="browser",
         preferred_role="spectator",
     )
@@ -71,6 +81,8 @@ def on_disconnect(peer_id: str):
     print(f"[WebRTC:{peer_id}] Disconnected")
     if DEVICE_ROLE == "P1":
         hub.unregister_peer(peer_id)
+        if not connected_peers and bridge.room_code:
+            Bridge.call("show_room_code", bridge.room_code)
     else:
         Bridge.call("show_room_code", "--")
 

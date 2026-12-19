@@ -18,7 +18,9 @@ the P2 turn in `versus-arduino` mode.
 
 Run the same `main.py` program on both Arduino boards:
 
-- Host board: set `DEVICE_ROLE=P1`. Its LED matrix displays the room code.
+- Host board: set `DEVICE_ROLE=P1`. Its LED matrix displays the room code until a
+  WebRTC peer connects, then displays `OK`; it returns to the room code after
+  the last peer disconnects.
 - P2 board: set `DEVICE_ROLE=P2` and `HOST_ROOM_CODE` to the host's room code.
 - Both browsers: enter that same room code. Select `versus-arduino` in the
   lobby before starting the match.
