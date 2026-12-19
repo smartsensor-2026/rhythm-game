@@ -189,5 +189,25 @@ class P2RoomRelayTests(unittest.TestCase):
         ])
 
 
+    def test_rejoin_same_room_code_recreates_upstream_when_disconnected(self):
+        self.relay.handle_local_message(
+            "browser-1",
+            json.dumps({"type": "game_room_join", "host_device_room_id": "AB"}),
+            "reliable",
+        )
+        first = self.created_bridges[0]
+        first.is_connected = False
+
+        self.relay.handle_local_message(
+            "browser-1",
+            json.dumps({"type": "game_room_join", "host_device_room_id": "AB"}),
+            "reliable",
+        )
+
+        self.assertEqual(len(self.created_bridges), 2)
+        self.assertTrue(first.stopped)
+        self.assertEqual(self.created_bridges[1].room_code, "AB")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -60,7 +60,7 @@ class P2RoomRelay:
         return False
 
     def join_room(self, room_code):
-        if self.room_code == room_code:
+        if self.room_code == room_code and self.is_connected:
             return
 
         self._stop_upstream()
