@@ -11,6 +11,9 @@ draw. `sensor_controller.py` maps Arduino sensor samples to game actions:
 - D2 shock sensor: fire
 - D3 active-low button: jump
 
+The shock input ignores repeated pulses within 500 ms. Accepted sensor hits and
+ignored bounce pulses are logged by the Arduino app.
+
 The host Arduino owns the game session. Multiple browser clients and the P2
 Arduino can join the same room; each browser displays the same game state.
 The P2 Arduino sends its sensor input to the host, which accepts it only during

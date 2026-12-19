@@ -158,3 +158,21 @@ class GameSensorController:
     def _reset_axis_inputs(self):
         self._axis_directions = {"move": 0, "aim": 0}
         self._axis_times = {"move": None, "aim": None}
+
+
+class ShockInputDebouncer:
+    COOLDOWN_SECONDS = 0.5
+
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
+        self._last_accepted_at = None
+
+    def should_accept(self, now=None):
+        now = self._clock() if now is None else now
+        if (
+            self._last_accepted_at is not None
+            and now - self._last_accepted_at < self.COOLDOWN_SECONDS
+        ):
+            return False
+        self._last_accepted_at = now
+        return True

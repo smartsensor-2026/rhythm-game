@@ -5,6 +5,7 @@ from arduino.app_utils import App, Bridge
 from game_session import GameSession
 from peer_hub import PeerHub
 from p2_room_relay import P2RoomRelay
+from sensor_controller import ShockInputDebouncer
 from webrtc import WebRTCBridge
 
 SIGNALING_URL = os.getenv(
@@ -20,6 +21,7 @@ session = GameSession() if DEVICE_ROLE == "P1" else None
 hub = PeerHub(session) if session is not None else None
 connected_peers = set()
 sensor_sample_sequence = 0
+shock_input_debouncer = ShockInputDebouncer()
 
 bridge = WebRTCBridge(
     signaling_url=SIGNALING_URL,
@@ -149,8 +151,17 @@ def on_shock_hit():
     if DEVICE_ROLE == "P1":
         if not bridge.is_connected:
             return
+    elif not relay.is_connected:
+        return
+
+    if not shock_input_debouncer.should_accept():
+        print("[Sensors] Ignored repeated shock input within 500 ms.")
+        return
+
+    print(f"[Sensors] Fire input accepted role={DEVICE_ROLE}.")
+    if DEVICE_ROLE == "P1":
         hub.handle_local_fire()
-    elif relay.is_connected:
+    else:
         relay.send_sensor_input({"type": "sensor_input", "event": "fire"})
 
 
