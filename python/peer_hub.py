@@ -26,7 +26,13 @@ class PeerHub:
     def unregister_peer(self, peer_id):
         self._senders.pop(peer_id, None)
         self._sensor_sequences.pop(peer_id, None)
+        peer = self.session.peer_info(peer_id)
         self.session.remove_peer(peer_id)
+        if peer and peer["kind"] == "browser" and not any(
+            connected_peer["kind"] == "browser"
+            for connected_peer in self.session.lobby_state()["peers"]
+        ):
+            self.session.reset_match()
         self.broadcast(self.session.lobby_state())
 
     def send_to(self, peer_id, packet):

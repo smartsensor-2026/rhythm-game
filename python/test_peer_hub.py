@@ -170,6 +170,62 @@ class PeerHubTests(unittest.TestCase):
         self.assertEqual(decoded[-1]["type"], "game_state")
         self.assertEqual(decoded[-1]["state"]["turn"], turn_before)
 
+    def test_disconnect_last_browser_resets_match_and_preserves_arduino_peer(self):
+        self.hub.register_peer(
+            "browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator"
+        )
+        self.hub.register_peer(
+            "arduino-p2", self.p2_messages.append, kind="arduino", preferred_role="P2"
+        )
+        self.hub.handle_message(
+            "browser-1",
+            json.dumps({"type": "lobby_settings", "game_mode": "versus-bot"}),
+        )
+        self.hub.handle_message(
+            "browser-1", json.dumps({"type": "lobby_start", "seed": 42})
+        )
+        self.hub.handle_local_fire()
+
+        self.hub.unregister_peer("browser-1")
+        new_browser_messages = []
+        self.hub.register_peer(
+            "browser-2",
+            new_browser_messages.append,
+            kind="browser",
+            preferred_role="spectator",
+        )
+
+        self.assertEqual(self.session.phase, "lobby")
+        self.assertEqual(self.session.game.state["status"], "player_turn")
+        self.assertEqual(self.session.game_mode, "versus-player")
+        self.assertEqual(self.session.peer_role("arduino-p2"), "P2")
+        reconnected_state = self._decode(new_browser_messages)
+        self.assertEqual(reconnected_state[0]["phase"], "lobby")
+        self.assertEqual(reconnected_state[-1]["type"], "game_state")
+        self.assertEqual(reconnected_state[-1]["state"]["status"], "player_turn")
+
+    def test_disconnect_browser_keeps_match_while_another_browser_remains(self):
+        second_browser_messages = []
+        self.hub.register_peer(
+            "browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator"
+        )
+        self.hub.register_peer(
+            "browser-2",
+            second_browser_messages.append,
+            kind="browser",
+            preferred_role="spectator",
+        )
+        self.hub.handle_message(
+            "browser-1", json.dumps({"type": "lobby_start", "seed": 42})
+        )
+        self.hub.handle_local_fire()
+        turn_before = self.session.game.state["turn"]
+
+        self.hub.unregister_peer("browser-1")
+
+        self.assertEqual(self.session.phase, "playing")
+        self.assertEqual(self.session.game.state["turn"], turn_before)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,6 +19,11 @@ class GameSession:
         }
         self._controllers = {self.host_id: self.sensors}
 
+    def reset_match(self):
+        self.game = GameEngine()
+        self._phase = "lobby"
+        self.set_mode("versus-player")
+
     @property
     def phase(self):
         return self._phase

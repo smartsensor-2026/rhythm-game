@@ -17,6 +17,8 @@ The P2 Arduino sends its sensor input to the host, which accepts it only during
 the P2 turn in `versus-arduino` mode.
 P2 analog samples use the unordered fast channel with sequence numbers, so the
 host ignores late samples instead of applying stale controls.
+When the last browser disconnects, the host returns the match to the lobby while
+keeping connected Arduino peers registered.
 
 Run the same `main.py` program on both Arduino boards:
 
