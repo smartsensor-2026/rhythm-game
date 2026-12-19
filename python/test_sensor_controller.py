@@ -1,16 +1,7 @@
 import unittest
 
 from game_engine import GameEngine
-from sensor_controller import GameSensorController, ShockInputDebouncer
-
-
-class ShockInputDebouncerTests(unittest.TestCase):
-    def test_ignores_sensor_bounce_but_accepts_a_later_hit(self):
-        debouncer = ShockInputDebouncer()
-
-        self.assertTrue(debouncer.should_accept(now=1.0))
-        self.assertFalse(debouncer.should_accept(now=1.2))
-        self.assertTrue(debouncer.should_accept(now=1.5))
+from sensor_controller import GameSensorController
 
 
 class GameSensorControllerTests(unittest.TestCase):

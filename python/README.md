@@ -11,9 +11,9 @@ draw. `sensor_controller.py` maps Arduino sensor samples to game actions:
 - D2 shock sensor: fire
 - D3 active-low button: jump
 
-The shock input must stay HIGH for 300 ms before firing. The app also ignores
-accepted shock hits that repeat within 500 ms and logs accepted or ignored
-sensor events.
+The sketch fires on the shock sensor's rising edge without requiring a hold,
+then ignores further rising edges for 300 ms. Accepted sensor events are logged
+by the Arduino app.
 
 The host Arduino owns the game session. Multiple browser clients and the P2
 Arduino can join the same room; each browser displays the same game state.
