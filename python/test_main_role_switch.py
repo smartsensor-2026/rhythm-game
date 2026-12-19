@@ -18,7 +18,7 @@ class FakeBridge:
 
 
 class FakeApp:
-    def run(self):
+    def run(self, user_loop=None):
         pass
 
 
@@ -261,6 +261,23 @@ class MainRoleSwitchTests(unittest.TestCase):
         self.assertEqual(json.loads(payload), {"type": "pong"})
         self.assertEqual(channel, "reliable")
         self.assertEqual(target, "browser-1")
+
+
+    def test_game_room_join_targeting_self_keeps_p1_mode(self):
+        main_mod, _ = load_main_module()
+        local_bridge = FakeWebRTCBridge.instances[0]
+        local_bridge.room_code = "4F"
+        local_bridge.is_connected = True
+        main_mod.on_connect("browser-1")
+
+        main_mod.on_message(
+            json.dumps({"type": "game_room_join", "host_device_room_id": "4F"}),
+            "reliable",
+            "browser-1",
+        )
+
+        self.assertEqual(main_mod.device_role, "P1")
+        self.assertEqual(len(FakeWebRTCBridge.instances), 1)
 
 
 if __name__ == "__main__":

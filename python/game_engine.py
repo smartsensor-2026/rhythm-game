@@ -183,6 +183,11 @@ class GameEngine:
                     player["hp"] = 0
         self._check_game_over()
 
+    def airborne(self):
+        """점프 중인 탱크가 있는지 (착지 처리도 함께 진행)"""
+        self._advance_jumps(self._clock())
+        return any(player["jump_started_at"] is not None for player in self._players.values())
+
     def _player_state(self, player, now):
         progress = self._jump_progress(player, now)
         airborne = player["jump_started_at"] is not None

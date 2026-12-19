@@ -18,6 +18,7 @@ class PeerHub:
         self.shot_frame_seconds = 0
         self.explosion_seconds = 0
         self._busy_until = 0
+        self._was_airborne = False
 
     def register_peer(self, peer_id, send_fn, kind="browser", preferred_role=None):
         self._senders[peer_id] = send_fn
@@ -46,6 +47,26 @@ class PeerHub:
             return False
         send_fn(self._encode(packet))
         return True
+
+    def broadcast_airborne_state(self):
+        """점프 중에는 탱크 높이가 계속 바뀌므로 상태를 주기적으로 보낸다.
+
+        예전에는 점프 순간 한 번만 보내서, 브라우저에는 탱크가 뜨지 않고
+        다음 조작이 있을 때 갑자기 위치가 바뀐 것처럼 보였다.
+        착지한 직후에도 한 번 더 보낸다.
+        """
+        if self.session.phase != "playing":
+            self._was_airborne = False
+            return False
+        if self.session.game.airborne():
+            self._was_airborne = True
+            self.broadcast(self.session.game.message())
+            return True
+        if self._was_airborne:
+            self._was_airborne = False
+            self.broadcast(self.session.game.message())
+            return True
+        return False
 
     def shot_in_flight(self):
         return time.monotonic() < self._busy_until

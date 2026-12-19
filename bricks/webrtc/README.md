@@ -23,10 +23,22 @@ $env:GOOS="linux"; $env:GOARCH="arm64"; go build -o rtc-bridge-arm64 .
 
 ## Arduino App Lab Setup (`app.yaml`)
 
-Expose the port range so ICE-TCP works through the App Lab container (App Lab injects `HOST_IP` automatically):
+Expose the port range so ICE-TCP works through the App Lab container (App Lab injects `HOST_IP` automatically).
+`ports` only accepts TCP port numbers (one integer per line); a string such as
+`"50000-50009:50000-50009/udp"` makes the App Lab import fail.
 
 ```yaml
-ports: ["50000-50009:50000-50009/udp"]
+ports:
+  - 50000
+  - 50001
+  - 50002
+  - 50003
+  - 50004
+  - 50005
+  - 50006
+  - 50007
+  - 50008
+  - 50009
 bricks:
 - webrtc:
     variables:

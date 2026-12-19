@@ -1,3 +1,6 @@
 # ignore app cache folder
 .cache/
 */__pycache__/*
+
+__pycache__/
+*.py[cod]
