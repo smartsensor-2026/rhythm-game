@@ -132,6 +132,26 @@ class P2RoomRelayTests(unittest.TestCase):
             ({"type": "game_state", "state": {}}, "fast", "reconnecting-browser"),
         ])
 
+    def test_p2_encoder_input_is_sent_upstream_as_aim_sensor_input(self):
+        self._send_local({
+            "type": "game_room_join",
+            "host_device_room_id": "P1",
+        })
+        upstream = self.bridges[0]
+        upstream.connect()
+
+        self.relay.send_sensor_input({
+            "type": "sensor_input",
+            "event": "aim",
+            "direction": -1,
+        })
+
+        self.assertEqual(upstream.sent[-1], (
+            {"type": "sensor_input", "event": "aim", "direction": -1},
+            "reliable",
+            None,
+        ))
+
     def test_invalid_room_code_does_not_create_upstream(self):
         self._send_local({
             "type": "game_room_join",

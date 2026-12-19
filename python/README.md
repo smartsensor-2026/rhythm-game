@@ -6,7 +6,7 @@ projectile trajectories, applies blast damage, and ends the match on a win or
 draw. `sensor_controller.py` maps Arduino sensor samples to game actions:
 
 - A0 joystick X: movement (center 512, dead zone ±80)
-- A1 joystick Y: aim (center 512, dead zone ±80)
+- D4 rotary encoder CLK and D5 DT: aim (clockwise +1°, counter-clockwise -1° per detent)
 - A2 potentiometer: launch power (0–100%, in 5% steps)
 - D2 shock sensor: fire
 - D3 active-low button: jump

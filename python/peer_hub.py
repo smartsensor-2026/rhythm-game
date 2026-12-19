@@ -82,6 +82,9 @@ class PeerHub:
     def handle_local_jump(self):
         self._apply_sensor_action(self.session.host_id, "jump")
 
+    def handle_local_aim(self, direction):
+        self._apply_sensor_aim(self.session.host_id, direction)
+
     def handle_local_fire(self):
         self._apply_sensor_action(self.session.host_id, "fire")
 
@@ -141,6 +144,9 @@ class PeerHub:
                 message.get("power"),
             )
             return
+        if event == "aim":
+            self._apply_sensor_aim(peer_id, message.get("direction"))
+            return
         if event in ("jump", "fire"):
             self._apply_sensor_action(peer_id, event)
             return
@@ -183,6 +189,23 @@ class PeerHub:
             self.send_to(peer_id, self._error_packet(error))
             return
         for packet in packets:
+            self.broadcast(packet)
+
+    def _apply_sensor_aim(self, peer_id, direction):
+        controller = self.session.controller_for(peer_id)
+        if controller is None:
+            self.send_to(peer_id, self._error_packet(ValueError("Peer is not an Arduino controller.")))
+            return
+        try:
+            packet = controller.aim(
+                self.session.game,
+                direction,
+                bound_player=self._bound_player_for(peer_id),
+            )
+        except ValueError as error:
+            self.send_to(peer_id, self._error_packet(error))
+            return
+        if packet is not None:
             self.broadcast(packet)
 
     def _apply_sensor_action(self, peer_id, action):

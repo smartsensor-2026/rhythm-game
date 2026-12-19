@@ -5,18 +5,23 @@ ArduinoLEDMatrix matrix;
 
 const int SHOCK_PIN = 2;
 const int JUMP_PIN = 3;
+const int ENCODER_CLK_PIN = 4;
+const int ENCODER_DT_PIN = 5;
 const int JOYSTICK_X_PIN = A0;
-const int JOYSTICK_Y_PIN = A1;
 const int POWER_POT_PIN = A2;
 const unsigned long SHOCK_COOLDOWN_MS = 300;
 const unsigned long JUMP_DEBOUNCE_MS = 35;
+const unsigned long ENCODER_DEBOUNCE_MS = 5;
 const unsigned long SENSOR_SAMPLE_INTERVAL_MS = 50;
 unsigned long lastHitTime = 0;
 unsigned long lastJumpTime = 0;
+unsigned long lastEncoderStepTime = 0;
 unsigned long lastSensorSampleTime = 0;
 int previousShockState = LOW;
 int previousJumpState = HIGH;
+int previousEncoderClkState = HIGH;
 bool hasHit = false;
+bool hasEncoderStep = false;
 
 uint8_t frame[8][13] = {0};
 
@@ -93,8 +98,11 @@ void on_web_cmd(String cmd) {
 void setup() {
   pinMode(SHOCK_PIN, INPUT);
   pinMode(JUMP_PIN, INPUT_PULLUP);
+  pinMode(ENCODER_CLK_PIN, INPUT_PULLUP);
+  pinMode(ENCODER_DT_PIN, INPUT_PULLUP);
   previousShockState = digitalRead(SHOCK_PIN);
   previousJumpState = digitalRead(JUMP_PIN);
+  previousEncoderClkState = digitalRead(ENCODER_CLK_PIN);
   lastHitTime = millis();
   lastJumpTime = lastHitTime;
   matrix.begin();
@@ -121,6 +129,19 @@ void loop() {
   }
   previousShockState = shockState;
 
+  int encoderClkState = digitalRead(ENCODER_CLK_PIN);
+  if (
+    previousEncoderClkState == HIGH &&
+    encoderClkState == LOW &&
+    (!hasEncoderStep || now - lastEncoderStepTime >= ENCODER_DEBOUNCE_MS)
+  ) {
+    hasEncoderStep = true;
+    lastEncoderStepTime = now;
+    int direction = digitalRead(ENCODER_DT_PIN) == HIGH ? 1 : -1;
+    Bridge.call("on_encoder", direction);
+  }
+  previousEncoderClkState = encoderClkState;
+
   int jumpState = digitalRead(JUMP_PIN);
   if (
     jumpState == LOW &&
@@ -136,8 +157,7 @@ void loop() {
     lastSensorSampleTime = now;
     String sample = "{\"x\":";
     sample += analogRead(JOYSTICK_X_PIN);
-    sample += ",\"y\":";
-    sample += analogRead(JOYSTICK_Y_PIN);
+    sample += ",\"y\":512";
     sample += ",\"power\":";
     sample += analogRead(POWER_POT_PIN);
     sample += "}";

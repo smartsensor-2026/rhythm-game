@@ -96,6 +96,17 @@ class GameSensorController:
             "direction": player["facing"],
         })
 
+    def aim(self, game, direction, bound_player=None):
+        if type(direction) is not int or direction not in (-1, 1):
+            raise ValueError("Aim direction must be -1 or 1.")
+        if not self._can_control_turn(game.state, bound_player):
+            return None
+        return game.apply_command({
+            "type": "game_command",
+            "action": "aim",
+            "delta": direction,
+        })
+
     def fire(self, game, bound_player=None):
         state = game.state
         if not self._can_control_turn(state, bound_player):
