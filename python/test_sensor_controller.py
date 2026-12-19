@@ -32,10 +32,12 @@ class GameSensorControllerTests(unittest.TestCase):
         self.assertEqual(game.state["players"]["P1"]["power"], 0)
 
     def test_jump_and_fire_sensor_events_use_current_player(self):
-        game = GameEngine()
+        now = [0.0]
+        game = GameEngine(clock=lambda: now[0])
         sensors = GameSensorController()
 
         jump = sensors.jump(game)
+        now[0] = GameEngine.JUMP_DURATION_SECONDS
         shot = sensors.fire(game)
 
         self.assertEqual(jump["event"]["type"], "jumped")

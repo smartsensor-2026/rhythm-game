@@ -1,9 +1,11 @@
 # Python game prototype
 
-`game_engine.py` is the authoritative deterministic rules engine. It generates
+`game_engine.py` is the authoritative game rules engine. It generates
 a seeded destructible terrain profile, handles movement and jumping, simulates
 projectile trajectories, applies blast damage, and ends the match on a win or
-draw. `sensor_controller.py` maps Arduino sensor samples to game actions:
+draw. Jumping is a 700 ms vertical hop; horizontal input during the hop can
+cross terrain higher than the normal walking limit, up to the jump's height.
+`sensor_controller.py` maps Arduino sensor samples to game actions:
 
 - A0 joystick X: movement (center 512, dead zone ±80)
 - A1 joystick Y: aim (center 512, dead zone ±80)

@@ -214,10 +214,22 @@ class PeerHub:
             self.send_to(peer_id, self._error_packet(ValueError("Peer is not an Arduino controller.")))
             return
         bound_player = self._bound_player_for(peer_id)
-        if action == "jump":
-            packet = controller.jump(self.session.game, bound_player=bound_player)
-        else:
-            packet = controller.fire(self.session.game, bound_player=bound_player)
+        try:
+            if action == "jump":
+                packet = controller.jump(
+                    self.session.game,
+                    bound_player=bound_player,
+                )
+            else:
+                packet = controller.fire(
+                    self.session.game,
+                    bound_player=bound_player,
+                )
+        except ValueError as error:
+            error_packet = self._error_packet(error)
+            if not self.send_to(peer_id, error_packet):
+                self.broadcast(error_packet)
+            return
         if packet is not None:
             self.broadcast(packet)
 

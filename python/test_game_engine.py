@@ -24,19 +24,35 @@ class GameEngineTests(unittest.TestCase):
         self.assertEqual(first.state["terrain"], second.state["terrain"])
         self.assertNotEqual(first.state["terrain"], other_seed.state["terrain"])
 
-    def test_movement_spends_budget_and_jump_uses_only_horizontal_distance(self):
-        game = GameEngine()
+    def test_jump_rises_vertically_and_lands_at_its_starting_position(self):
+        now = [0.0]
+        game = GameEngine(clock=lambda: now[0])
 
         event = game.jump(1)
-        self.assertEqual(event["distance"], 24)
-        self.assertEqual(game.state["players"]["P1"]["move_remaining"], 56)
-        self.assertFalse(game.state["players"]["P1"]["jump_available"])
+        player = game.state["players"]["P1"]
+        self.assertEqual(event["distance"], 0)
+        self.assertEqual(player["x"], 80)
+        self.assertEqual(player["y"], 344)
+        self.assertEqual(player["move_remaining"], GameEngine.MOVE_BUDGET)
+        self.assertTrue(player["airborne"])
+        self.assertFalse(player["jump_available"])
 
-        for _ in range(7):
+        now[0] = GameEngine.JUMP_DURATION_SECONDS / 2
+        player = game.state["players"]["P1"]
+        self.assertTrue(player["airborne"])
+        self.assertEqual(player["y"], 304)
+
+        now[0] = GameEngine.JUMP_DURATION_SECONDS
+        player = game.state["players"]["P1"]
+        self.assertFalse(player["airborne"])
+        self.assertEqual(player["x"], 80)
+        self.assertEqual(player["y"], 344)
+
+        for _ in range(10):
             game.move(1)
-        state = game.state["players"]["P1"]
-        self.assertEqual(state["move_remaining"], 0)
-        self.assertEqual(state["x"], 160)
+        player = game.state["players"]["P1"]
+        self.assertEqual(player["move_remaining"], 0)
+        self.assertEqual(player["x"], 160)
 
         with self.assertRaises(ValueError):
             game.jump(1)
@@ -64,25 +80,44 @@ class GameEngineTests(unittest.TestCase):
         self.assertEqual(event["distance"], 6)
         self.assertEqual(game.state["players"]["P1"]["x"], 86)
 
-    def test_jump_clears_a_wall_within_the_jump_arc(self):
-        game = GameEngine()
-        for x in range(88, 96):
-            game._terrain[x] = 330
+    def test_jump_allows_moving_onto_a_height_that_walking_cannot_reach(self):
+        now = [0.0]
+        walking_game = GameEngine(clock=lambda: now[0])
+        jumping_game = GameEngine(clock=lambda: now[0])
+        for game in (walking_game, jumping_game):
+            for x in range(81, 89):
+                game._terrain[x] = 330
 
-        event = game.jump(1)
+        walking_event = walking_game.move(1)
+        self.assertEqual(walking_event["distance"], 0)
 
-        self.assertEqual(event["distance"], GameEngine.JUMP_DISTANCE)
-        self.assertEqual(game.state["players"]["P1"]["x"], 104)
+        jumping_game.jump(1)
+        now[0] = GameEngine.JUMP_DURATION_SECONDS / 2
+        move_event = jumping_game.move(1)
+        player = jumping_game.state["players"]["P1"]
+        self.assertEqual(move_event["distance"], GameEngine.MOVE_STEP)
+        self.assertEqual(player["x"], 88)
+        self.assertTrue(player["airborne"])
+        self.assertEqual(player["move_remaining"], 72)
 
-    def test_jump_stops_at_a_wall_above_its_arc(self):
-        game = GameEngine()
-        for x in range(88, 96):
+        now[0] = GameEngine.JUMP_DURATION_SECONDS * 0.9
+        player = jumping_game.state["players"]["P1"]
+        self.assertFalse(player["airborne"])
+        self.assertEqual(player["y"], 314)
+
+    def test_airborne_movement_stops_at_a_surface_above_the_jump_arc(self):
+        now = [0.0]
+        game = GameEngine(clock=lambda: now[0])
+        for x in range(81, 89):
             game._terrain[x] = 300
 
-        event = game.jump(1)
-
-        self.assertLess(event["distance"], GameEngine.JUMP_DISTANCE)
-        self.assertLess(game.state["players"]["P1"]["x"], 88)
+        game.jump(1)
+        now[0] = GameEngine.JUMP_DURATION_SECONDS / 2
+        event = game.move(1)
+        player = game.state["players"]["P1"]
+        self.assertEqual(event["distance"], 0)
+        self.assertEqual(player["x"], 80)
+        self.assertTrue(player["airborne"])
 
     def test_aim_and_power_are_clamped(self):
         game = GameEngine()

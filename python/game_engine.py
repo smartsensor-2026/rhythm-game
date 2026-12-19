@@ -1,5 +1,6 @@
 import math
 import random
+import time
 
 
 class GameEngine:
@@ -10,8 +11,7 @@ class GameEngine:
     MOVE_STEP = 8
     CLIMB_LIMIT = 12
     JUMP_HEIGHT = 40
-    JUMP_FRAMES = 20
-    JUMP_DISTANCE = 24
+    JUMP_DURATION_SECONDS = 0.7
     TANK_WIDTH = 24
     TANK_HEIGHT = 16
     BLAST_RADIUS = 48
@@ -26,11 +26,12 @@ class GameEngine:
 
     PLAYER_IDS = ("P1", "P2")
 
-    def __init__(self, seed=DEFAULT_SEED):
+    def __init__(self, seed=DEFAULT_SEED, clock=time.monotonic):
         if type(seed) is not int:
             raise ValueError("Map seed must be an integer.")
 
         self.seed = seed
+        self._clock = clock
         self._terrain = self._generate_terrain(seed)
         self._players = {
             "P1": self._new_player(80, 1),
@@ -51,6 +52,8 @@ class GameEngine:
             "power": self.INITIAL_POWER,
             "move_remaining": self.MOVE_BUDGET,
             "jump_available": True,
+            "jump_started_at": None,
+            "jump_origin_surface_y": None,
         }
 
     def _generate_terrain(self, seed):
@@ -80,6 +83,7 @@ class GameEngine:
     def _require_active_turn(self):
         if self._status != "player_turn" or self._active_player is None:
             raise ValueError("There is no active player turn.")
+        self._advance_jumps(self._clock())
         return self._players[self._active_player]
 
     def _surface_y(self, x):
@@ -87,21 +91,72 @@ class GameEngine:
 
     @property
     def state(self):
+        now = self._clock()
+        self._advance_jumps(now)
         return {
             "status": self._status,
             "turn": self._turn,
             "active_player": self._active_player,
             "players": {
-                player_id: {
-                    **player,
-                    "y": self._surface_y(player["x"]) - self.TANK_HEIGHT,
-                }
+                player_id: self._player_state(player, now)
                 for player_id, player in self._players.items()
             },
             "terrain": self._terrain.copy(),
             "seed": self.seed,
             "winner": self._winner,
             "draw": self._draw,
+        }
+
+    def _jump_progress(self, player, now):
+        started_at = player["jump_started_at"]
+        if started_at is None:
+            return 0
+        return max(
+            0,
+            min(1, (now - started_at) / self.JUMP_DURATION_SECONDS),
+        )
+
+    def _jump_lift(self, progress):
+        return 4 * self.JUMP_HEIGHT * progress * (1 - progress)
+
+    def _advance_jumps(self, now):
+        for player in self._players.values():
+            if player["jump_started_at"] is None:
+                continue
+            progress = self._jump_progress(player, now)
+            foot_y = (
+                player["jump_origin_surface_y"] - self._jump_lift(progress)
+            )
+            if progress >= 1 or (
+                progress > 0 and foot_y >= self._surface_y(player["x"])
+            ):
+                player["jump_started_at"] = None
+                player["jump_origin_surface_y"] = None
+
+    def _player_state(self, player, now):
+        progress = self._jump_progress(player, now)
+        airborne = player["jump_started_at"] is not None
+        surface_y = self._surface_y(player["x"])
+        y = (
+            round(
+                player["jump_origin_surface_y"]
+                - self._jump_lift(progress)
+                - self.TANK_HEIGHT
+            )
+            if airborne
+            else surface_y - self.TANK_HEIGHT
+        )
+        return {
+            "x": player["x"],
+            "y": y,
+            "facing": player["facing"],
+            "hp": player["hp"],
+            "angle": player["angle"],
+            "power": player["power"],
+            "move_remaining": player["move_remaining"],
+            "jump_available": player["jump_available"],
+            "airborne": airborne,
+            "jump_progress": progress,
         }
 
     def message(self, event=None):
@@ -143,17 +198,29 @@ class GameEngine:
         player["facing"] = direction
         distance = min(self.MOVE_STEP, player["move_remaining"])
         start_x = player["x"]
-        start_surface = self._surface_y(start_x)
+        if player["jump_started_at"] is not None:
+            progress = self._jump_progress(player, self._clock())
+            foot_y = (
+                player["jump_origin_surface_y"] - self._jump_lift(progress)
+            )
+            for _ in range(distance):
+                next_x = player["x"] + direction
+                if next_x < 0 or next_x >= self.WIDTH:
+                    break
+                if foot_y > self._surface_y(next_x):
+                    break
+                player["x"] = next_x
+        else:
+            start_surface = self._surface_y(start_x)
+            for _ in range(distance):
+                next_x = player["x"] + direction
+                if next_x < 0 or next_x >= self.WIDTH:
+                    break
 
-        for _ in range(distance):
-            next_x = player["x"] + direction
-            if next_x < 0 or next_x >= self.WIDTH:
-                break
-
-            height_change = self._surface_y(next_x) - start_surface
-            if abs(height_change) > self.CLIMB_LIMIT:
-                break
-            player["x"] = next_x
+                height_change = self._surface_y(next_x) - start_surface
+                if abs(height_change) > self.CLIMB_LIMIT:
+                    break
+                player["x"] = next_x
 
         moved = abs(player["x"] - start_x)
         player["move_remaining"] -= moved
@@ -172,29 +239,13 @@ class GameEngine:
             raise ValueError("Jump has already been used this turn.")
 
         player["facing"] = direction
-        start_x = player["x"]
-        start_surface = self._surface_y(start_x)
-        horizontal_distance = min(self.JUMP_DISTANCE, player["move_remaining"])
-        landed_x = start_x
-
-        for frame in range(1, self.JUMP_FRAMES + 1):
-            fraction = frame / self.JUMP_FRAMES
-            candidate_x = round(start_x + direction * horizontal_distance * fraction)
-            lift = 4 * self.JUMP_HEIGHT * fraction * (1 - fraction)
-            foot_y = start_surface - lift
-            surface_y = self._surface_y(candidate_x)
-
-            if foot_y >= surface_y:
-                break
-            landed_x = candidate_x
-
-        player["x"] = landed_x
-        player["move_remaining"] -= abs(landed_x - start_x)
+        player["jump_started_at"] = self._clock()
+        player["jump_origin_surface_y"] = self._surface_y(player["x"])
         player["jump_available"] = False
         return {
             "type": "jumped",
             "actor": self._active_player,
-            "distance": abs(landed_x - start_x),
+            "distance": 0,
             "jump_available": False,
             "move_remaining": player["move_remaining"],
         }
@@ -309,7 +360,9 @@ class GameEngine:
         return damage
 
     def fire(self):
-        self._require_active_turn()
+        player = self._require_active_turn()
+        if player["jump_started_at"] is not None:
+            raise ValueError("Cannot fire before landing from a jump.")
         actor = self._active_player
         turn = self._turn
         self._status = "projectile"

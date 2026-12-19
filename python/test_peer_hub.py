@@ -96,6 +96,49 @@ class PeerHubTests(unittest.TestCase):
         self.hub.handle_message("arduino-p2", json.dumps({"type": "sensor_input", "event": "fire"}))
         self.assertEqual(self.session.game.state["active_player"], "P1")
 
+    def test_sensor_fire_during_jump_returns_a_game_error_without_crashing(self):
+        self.hub.register_peer(
+            "browser-1",
+            self.browser_messages.append,
+            kind="browser",
+            preferred_role="spectator",
+        )
+        self.hub.register_peer(
+            "arduino-p2",
+            self.p2_messages.append,
+            kind="arduino",
+            preferred_role="P2",
+        )
+        self.hub.handle_message(
+            "browser-1",
+            json.dumps({
+                "type": "lobby_settings",
+                "game_mode": "versus-arduino",
+            }),
+        )
+        self.hub.handle_message(
+            "browser-1",
+            json.dumps({"type": "lobby_start", "seed": 1}),
+        )
+        self.hub.handle_local_fire()
+
+        self.hub.handle_message(
+            "arduino-p2",
+            json.dumps({"type": "sensor_input", "event": "jump"}),
+        )
+        self.hub.handle_message(
+            "arduino-p2",
+            json.dumps({"type": "sensor_input", "event": "fire"}),
+        )
+
+        errors = [
+            message for message in self._decode(self.p2_messages)
+            if message.get("type") == "game_error"
+        ]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("Cannot fire before landing", errors[0]["error"])
+        self.assertEqual(self.session.game.state["active_player"], "P2")
+
     def test_p2_encoder_input_adjusts_p2_power_on_p2_turn(self):
         self.hub.register_peer(
             "browser-1",
