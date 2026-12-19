@@ -1,22 +1,28 @@
 #include <Arduino_RouterBridge.h>
 #include <Arduino_LED_Matrix.h>
+#include <zephyr/kernel.h>
 
 ArduinoLEDMatrix matrix;
 
-const int SHOCK_PIN = 2;
+const int FIRE_PIN = 4;  // 조이스틱 SW (누르면 LOW)
 const int JUMP_PIN = 3;
 const int JOYSTICK_X_PIN = A0;
 const int JOYSTICK_Y_PIN = A1;
 const int POWER_POT_PIN = A2;
-const unsigned long SHOCK_HOLD_MS = 300;
-const unsigned long JUMP_DEBOUNCE_MS = 35;
+const unsigned long DEBOUNCE_MS = 50;
 const unsigned long SENSOR_SAMPLE_INTERVAL_MS = 50;
-unsigned long shockHighSince = 0;
+unsigned long lastFireTime = 0;
 unsigned long lastJumpTime = 0;
-unsigned long lastSensorSampleTime = 0;
-int previousShockState = LOW;
-int previousJumpState = HIGH;
-bool shockHoldPending = false;
+
+// 인터럽트와 타이머는 표시만 하고, 처리는 loop()에서 한다
+volatile bool firePending = false;
+volatile bool jumpPending = false;
+volatile bool samplePending = false;
+struct k_timer sampleTimer;
+
+void onFireInterrupt() { firePending = true; }
+void onJumpInterrupt() { jumpPending = true; }
+void onSampleTimer(struct k_timer *timer) { samplePending = true; }
 
 uint8_t frame[8][13] = {0};
 
@@ -91,50 +97,43 @@ void on_web_cmd(String cmd) {
 }
 
 void setup() {
-  pinMode(SHOCK_PIN, INPUT);
+  pinMode(FIRE_PIN, INPUT_PULLUP);
   pinMode(JUMP_PIN, INPUT_PULLUP);
-  previousShockState = digitalRead(SHOCK_PIN);
-  previousJumpState = digitalRead(JUMP_PIN);
-  lastJumpTime = millis();
   matrix.begin();
   drawTwoChars('-', '-');
 
   Bridge.begin();
   Bridge.provide("show_room_code", show_room_code);
   Bridge.provide("on_web_cmd", on_web_cmd);
+
+  attachInterrupt(digitalPinToInterrupt(FIRE_PIN), onFireInterrupt, FALLING);
+  attachInterrupt(digitalPinToInterrupt(JUMP_PIN), onJumpInterrupt, FALLING);
+  k_timer_init(&sampleTimer, onSampleTimer, NULL);
+  k_timer_start(&sampleTimer, K_MSEC(SENSOR_SAMPLE_INTERVAL_MS), K_MSEC(SENSOR_SAMPLE_INTERVAL_MS));
 }
 
 void loop() {
   Bridge.update();
-
   unsigned long now = millis();
-  int shockState = digitalRead(SHOCK_PIN);
-  if (shockState == HIGH && previousShockState == LOW) {
-    shockHighSince = now;
-    shockHoldPending = true;
-  }
-  if (shockState == LOW) {
-    shockHoldPending = false;
-  }
-  if (shockHoldPending && now - shockHighSince >= SHOCK_HOLD_MS) {
-    shockHoldPending = false;
-    Bridge.call("on_hit");
-  }
-  previousShockState = shockState;
 
-  int jumpState = digitalRead(JUMP_PIN);
-  if (
-    jumpState == LOW &&
-    previousJumpState == HIGH &&
-    now - lastJumpTime >= JUMP_DEBOUNCE_MS
-  ) {
-    lastJumpTime = now;
-    Bridge.call("on_jump");
+  if (firePending) {
+    firePending = false;
+    if (now - lastFireTime >= DEBOUNCE_MS && digitalRead(FIRE_PIN) == LOW) {
+      lastFireTime = now;
+      Bridge.call("on_hit");
+    }
   }
-  previousJumpState = jumpState;
 
-  if (now - lastSensorSampleTime >= SENSOR_SAMPLE_INTERVAL_MS) {
-    lastSensorSampleTime = now;
+  if (jumpPending) {
+    jumpPending = false;
+    if (now - lastJumpTime >= DEBOUNCE_MS && digitalRead(JUMP_PIN) == LOW) {
+      lastJumpTime = now;
+      Bridge.call("on_jump");
+    }
+  }
+
+  if (samplePending) {
+    samplePending = false;
     String sample = "{\"x\":";
     sample += analogRead(JOYSTICK_X_PIN);
     sample += ",\"y\":";

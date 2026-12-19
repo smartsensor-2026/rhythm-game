@@ -2,10 +2,11 @@ import atexit
 import json
 import os
 from arduino.app_utils import App, Bridge
+from game_engine import GameEngine
 from game_session import GameSession
 from peer_hub import PeerHub
 from p2_room_relay import P2RoomRelay
-from sensor_controller import ShockInputDebouncer
+from sensor_controller import GameSensorController, ShockInputDebouncer
 from webrtc import WebRTCBridge
 
 SIGNALING_URL = os.getenv(
@@ -22,6 +23,10 @@ hub = PeerHub(session) if session is not None else None
 connected_peers = set()
 sensor_sample_sequence = 0
 shock_input_debouncer = ShockInputDebouncer()
+# True면 조이스틱/가변저항 값을 무시 (노트북 키보드 조작). 시연 때는 False
+KEYBOARD_ONLY = True
+GameSensorController.keyboard_play = KEYBOARD_ONLY
+GameEngine.unlimited_jump = KEYBOARD_ONLY  # 테스트 중에는 점프 횟수 제한 없음
 
 bridge = WebRTCBridge(
     signaling_url=SIGNALING_URL,
@@ -119,6 +124,9 @@ def on_message(data: str, channel: str, peer_id: str):
 
 def on_analog_input(data: str):
     global sensor_sample_sequence
+
+    if KEYBOARD_ONLY:
+        return
 
     if DEVICE_ROLE == "P1":
         if not bridge.is_connected:

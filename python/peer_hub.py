@@ -147,6 +147,12 @@ class PeerHub:
         self.send_to(peer_id, self._error_packet(ValueError("Unknown sensor event.")))
 
     def _handle_game_command(self, peer_id, message):
+        if message.get("action") == "restart":
+            packet = self.session.start_match(seed=self.session.game.seed + 1)
+            self.broadcast(self.session.lobby_state())
+            self.broadcast(packet)
+            return
+
         actor = "P2" if self.session.game_mode == "versus-bot" else self.session.peer_role(peer_id)
         if not self.session.sensors.allows_remote_game_command(self.session.game, actor=actor):
             self.send_to(
