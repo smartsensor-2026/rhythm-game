@@ -243,5 +243,17 @@ class GameEngineTests(unittest.TestCase):
         self.assertEqual(game.state, initial)
 
 
+    def test_command_rejected_if_jump_landing_causes_water_game_over(self):
+        now = [0.0]
+        game = flat_game(clock=lambda: now[0])
+        game._terrain[80] = []
+        game.jump(1)
+        now[0] = GameEngine.JUMP_DURATION_SECONDS
+
+        with self.assertRaises(ValueError):
+            game.adjust_aim(1)
+        self.assertEqual(game.state["status"], "game_over")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -165,6 +165,8 @@ class GameEngine:
         if self._status != "player_turn" or self._active_player is None:
             raise ValueError("There is no active player turn.")
         self._advance_jumps(self._clock())
+        if self._status != "player_turn" or self._active_player is None:
+            raise ValueError("There is no active player turn.")
         return self._players[self._active_player]
 
     def _surface_y(self, x):
