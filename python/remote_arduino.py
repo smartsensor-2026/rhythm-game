@@ -38,7 +38,7 @@ def on_ready(room_code: str):
 
 
 @rtc.on_connect
-def on_connect():
+def on_connect(_peer_id: str):
     global connected
     connected = True
     Bridge.call("show_room_code", "P2")
@@ -50,14 +50,14 @@ def on_connect():
 
 
 @rtc.on_disconnect
-def on_disconnect():
+def on_disconnect(_peer_id: str):
     global connected
     connected = False
     Bridge.call("show_room_code", "--")
 
 
 @rtc.on_message
-def on_message(data: str, channel: str):
+def on_message(data: str, channel: str, _peer_id: str):
     print(f"[Guest <- Host] ({channel}) {data}")
 
 

@@ -11,8 +11,20 @@ draw. `sensor_controller.py` maps Arduino sensor samples to game actions:
 - D2 shock sensor: fire
 - D3 active-low button: jump
 
-The browser displays game state and can send commands only for the P2 bot.
-Each new WebRTC client connection starts a fresh match and resets sensor mode.
+The host Arduino owns the game session. Multiple browser clients and the P2
+Arduino can join the same room; each browser displays the same game state.
+The P2 Arduino sends its sensor input to the host, which accepts it only during
+the P2 turn in `versus-arduino` mode.
+
+Run the same `main.py` program on both Arduino boards:
+
+- Host board: set `DEVICE_ROLE=P1`. Its LED matrix displays the room code.
+- P2 board: set `DEVICE_ROLE=P2` and `HOST_ROOM_CODE` to the host's room code.
+- Both browsers: enter that same room code. Select `versus-arduino` in the
+  lobby before starting the match.
+
+`remote_arduino.py` is retained for older deployments; new deployments should
+use `main.py` on both boards and configure `DEVICE_ROLE` per board.
 
 Run the mock device interactively from this directory:
 

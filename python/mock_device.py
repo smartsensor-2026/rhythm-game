@@ -27,7 +27,7 @@ def apply_server_input(game, sensors, command):
     if not isinstance(command, dict):
         raise ValueError("Command must be a JSON object.")
 
-    if command.get("type") == "game_settings":
+    if command.get("type") in ("game_settings", "lobby_settings"):
         game_mode = command.get("game_mode")
         sensors.set_game_mode(game_mode)
         return [{"type": "game_settings_ack", "game_mode": game_mode}]

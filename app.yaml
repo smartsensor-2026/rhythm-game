@@ -16,4 +16,6 @@ bricks:
     variables:
       AUTO_RECONNECT: "true"
       SIGNALING_URL: https://rhythm-game-client.vercel.app/api/signal
+      DEVICE_ROLE: "P1"
+      HOST_ROOM_CODE: ""
 icon: 😀

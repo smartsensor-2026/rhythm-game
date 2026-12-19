@@ -27,6 +27,54 @@ class PeerHubTests(unittest.TestCase):
         self.assertEqual(self.session.game.state["turn"], turn_before)
         self.assertEqual(self.session.phase, "playing")
 
+    def test_registering_peer_after_join_message_preserves_requested_role(self):
+        self.hub.handle_message(
+            "arduino-p2",
+            json.dumps({
+                "type": "lobby_join",
+                "kind": "arduino",
+                "preferred_role": "P2",
+            }),
+        )
+
+        peer = self.hub.register_peer(
+            "arduino-p2",
+            self.p2_messages.append,
+            kind="browser",
+            preferred_role="spectator",
+        )
+
+        self.assertEqual(peer, {
+            "peer_id": "arduino-p2",
+            "kind": "arduino",
+            "role": "P2",
+        })
+
+    def test_multiple_browsers_receive_the_same_lobby_broadcast(self):
+        second_browser_messages = []
+        self.hub.register_peer(
+            "browser-1",
+            self.browser_messages.append,
+            kind="browser",
+            preferred_role="spectator",
+        )
+        self.hub.register_peer(
+            "browser-2",
+            second_browser_messages.append,
+            kind="browser",
+            preferred_role="spectator",
+        )
+
+        browser_one = self._decode(self.browser_messages)
+        browser_two = self._decode(second_browser_messages)
+        lobby_one = [message for message in browser_one if message["type"] == "lobby_state"]
+        lobby_two = [message for message in browser_two if message["type"] == "lobby_state"]
+        self.assertEqual(lobby_one[-1], lobby_two[-1])
+        self.assertEqual(
+            {peer["peer_id"] for peer in lobby_one[-1]["peers"]},
+            {"host", "browser-1", "browser-2"},
+        )
+
     def test_versus_arduino_restricts_sensor_actions_to_each_players_turn(self):
         self.hub.register_peer("browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator")
         self.hub.register_peer("arduino-p2", self.p2_messages.append, kind="arduino", preferred_role="P2")

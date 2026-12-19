@@ -56,6 +56,10 @@ class GameSession:
         peer = self._peers.get(peer_id)
         return peer["role"] if peer is not None else None
 
+    def peer_info(self, peer_id):
+        peer = self._peers.get(peer_id)
+        return dict(peer) if peer is not None else None
+
     def controller_for(self, peer_id):
         return self._controllers.get(peer_id)
 

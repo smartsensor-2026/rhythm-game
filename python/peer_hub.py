@@ -14,7 +14,9 @@ class PeerHub:
 
     def register_peer(self, peer_id, send_fn, kind="browser", preferred_role=None):
         self._senders[peer_id] = send_fn
-        peer = self.session.assign_peer(peer_id, kind=kind, preferred_role=preferred_role)
+        peer = self.session.peer_info(peer_id)
+        if peer is None:
+            peer = self.session.assign_peer(peer_id, kind=kind, preferred_role=preferred_role)
         self.broadcast(self.session.lobby_state())
         self.send_to(peer_id, self.session.game.message())
         return peer
