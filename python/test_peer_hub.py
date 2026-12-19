@@ -106,6 +106,49 @@ class PeerHubTests(unittest.TestCase):
         self.assertEqual([msg["type"] for msg in decoded], ["lobby_state", "game_state"])
         self.assertEqual(decoded[0]["phase"], "playing")
         self.assertEqual(decoded[1]["state"]["seed"], 42)
+        self.assertEqual(decoded[1]["phase"], "playing")
+        self.assertLess(decoded[0]["sequence"], decoded[1]["sequence"])
+
+    def test_out_of_order_fast_sensor_samples_are_ignored(self):
+        self.hub.register_peer(
+            "browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator"
+        )
+        self.hub.register_peer(
+            "arduino-p2", self.p2_messages.append, kind="arduino", preferred_role="P2"
+        )
+        self.hub.handle_message(
+            "browser-1",
+            json.dumps({"type": "lobby_settings", "game_mode": "versus-arduino"}),
+        )
+        self.hub.handle_message(
+            "browser-1", json.dumps({"type": "lobby_start", "seed": 1})
+        )
+        self.hub.handle_local_fire()
+
+        self.hub.handle_message(
+            "arduino-p2",
+            json.dumps({
+                "type": "sensor_input",
+                "event": "analog",
+                "sequence": 2,
+                "x": 512,
+                "y": 512,
+                "power": 1023,
+            }),
+        )
+        self.hub.handle_message(
+            "arduino-p2",
+            json.dumps({
+                "type": "sensor_input",
+                "event": "analog",
+                "sequence": 1,
+                "x": 512,
+                "y": 512,
+                "power": 0,
+            }),
+        )
+
+        self.assertEqual(self.session.game.state["players"]["P2"]["power"], 100)
 
 
 if __name__ == "__main__":

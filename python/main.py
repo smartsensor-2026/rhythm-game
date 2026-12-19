@@ -20,6 +20,7 @@ if DEVICE_ROLE == "P2" and not HOST_ROOM_CODE:
 session = GameSession() if DEVICE_ROLE == "P1" else None
 hub = PeerHub(session) if session is not None else None
 connected_peers = set()
+sensor_sample_sequence = 0
 
 bridge = WebRTCBridge(
     signaling_url=SIGNALING_URL,
@@ -28,21 +29,21 @@ bridge = WebRTCBridge(
 )
 
 
-def send_guest_input(packet):
-    bridge.send(json.dumps(packet, separators=(",", ":")), channel="reliable")
+def send_guest_input(packet, channel="reliable"):
+    bridge.send(json.dumps(packet, separators=(",", ":")), channel=channel)
 
 
 def send_to_browser(peer_id, payload):
     packet = json.loads(payload)
-    if packet.get("type") == "lobby_state":
-        print(f"[WebRTC:{peer_id} ->] lobby_state phase={packet.get('phase')}")
-    elif packet.get("type") == "game_state":
-        state = packet.get("state", {})
-        print(
-            f"[WebRTC:{peer_id} ->] game_state "
-            f"turn={state.get('turn')} active_player={state.get('active_player')}"
-        )
-    bridge.send(payload, channel="reliable", peer_id=peer_id)
+    channel = "reliable"
+    event = packet.get("event")
+    if (
+        packet.get("type") == "game_state"
+        and isinstance(event, dict)
+        and event.get("type") in ("moved", "aim_changed", "power_changed")
+    ):
+        channel = "fast"
+    bridge.send(payload, channel=channel, peer_id=peer_id)
 
 
 @bridge.on_ready
@@ -89,13 +90,16 @@ def on_disconnect(peer_id: str):
 
 @bridge.on_message
 def on_message(data: str, channel: str, peer_id: str):
-    print(f"[WebRTC:{peer_id} <-] ({channel}) {data}")
+    if channel != "fast":
+        print(f"[WebRTC:{peer_id} <-] ({channel}) {data}")
     if DEVICE_ROLE == "P1" and hub.handle_message(peer_id, data):
         return
     Bridge.call("on_web_cmd", data)
 
 
 def on_analog_input(data: str):
+    global sensor_sample_sequence
+
     if not bridge.is_connected:
         return
     try:
@@ -109,13 +113,15 @@ def on_analog_input(data: str):
     if DEVICE_ROLE == "P1":
         hub.handle_local_analog(sample.get("x"), sample.get("y"), sample.get("power"))
     else:
+        sensor_sample_sequence += 1
         send_guest_input({
             "type": "sensor_input",
             "event": "analog",
+            "sequence": sensor_sample_sequence,
             "x": sample.get("x"),
             "y": sample.get("y"),
             "power": sample.get("power"),
-        })
+        }, channel="fast")
 
 
 def on_shock_hit():

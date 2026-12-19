@@ -11,6 +11,8 @@ class PeerHub:
     def __init__(self, session):
         self.session = session
         self._senders = {}
+        self._state_sequence = 0
+        self._sensor_sequences = {}
 
     def register_peer(self, peer_id, send_fn, kind="browser", preferred_role=None):
         self._senders[peer_id] = send_fn
@@ -23,6 +25,7 @@ class PeerHub:
 
     def unregister_peer(self, peer_id):
         self._senders.pop(peer_id, None)
+        self._sensor_sequences.pop(peer_id, None)
         self.session.remove_peer(peer_id)
         self.broadcast(self.session.lobby_state())
 
@@ -109,6 +112,18 @@ class PeerHub:
     def _handle_sensor_input(self, peer_id, message):
         event = message.get("event")
         if event == "analog":
+            sequence = message.get("sequence")
+            if sequence is not None:
+                if (
+                    not isinstance(sequence, int)
+                    or isinstance(sequence, bool)
+                    or sequence < 0
+                ):
+                    self.send_to(peer_id, self._error_packet(ValueError("Invalid sensor sequence.")))
+                    return
+                if sequence <= self._sensor_sequences.get(peer_id, -1):
+                    return
+                self._sensor_sequences[peer_id] = sequence
             self._apply_sensor_analog(
                 peer_id,
                 message.get("x"),
@@ -186,4 +201,10 @@ class PeerHub:
         }
 
     def _encode(self, packet):
+        packet_type = packet.get("type")
+        if packet_type in ("lobby_state", "game_state"):
+            self._state_sequence += 1
+            packet = {**packet, "sequence": self._state_sequence}
+            if packet_type == "game_state":
+                packet["phase"] = self.session.phase
         return json.dumps(packet, separators=(",", ":"))

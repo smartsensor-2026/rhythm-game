@@ -64,13 +64,17 @@ func generateRoomCode() string {
 }
 
 type Channels struct {
-	mu        sync.RWMutex
-	fast      *webrtc.DataChannel
-	reliable  *webrtc.DataChannel
-	peerID    string
-	opened    map[string]bool
-	connected bool
+	mu                 sync.RWMutex
+	fast               *webrtc.DataChannel
+	reliable           *webrtc.DataChannel
+	peerID             string
+	opened             map[string]bool
+	connected          bool
+	fastDropped        uint64
+	lastFastDropReport time.Time
 }
+
+const maxFastBufferedAmount = 16 * 1024
 
 func (c *Channels) bind(name, peerID string, dc *webrtc.DataChannel) {
 	c.mu.Lock()
@@ -112,8 +116,8 @@ func (c *Channels) bind(name, peerID string, dc *webrtc.DataChannel) {
 }
 
 func (c *Channels) send(cmd InCmd) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
 	if cmd.Channel == "reliable" {
 		if c.reliable != nil &&
@@ -125,7 +129,25 @@ func (c *Channels) send(cmd InCmd) {
 
 	if c.fast != nil &&
 		c.fast.ReadyState() == webrtc.DataChannelStateOpen {
-		_ = c.fast.SendText(cmd.Data)
+		buffered := c.fast.BufferedAmount()
+		if buffered >= maxFastBufferedAmount {
+			c.fastDropped++
+			if time.Since(c.lastFastDropReport) >= time.Second {
+				fmt.Fprintf(
+					os.Stderr,
+					"[WebRTC:%s] dropped %d fast messages (buffered=%d bytes)\n",
+					c.peerID,
+					c.fastDropped,
+					buffered,
+				)
+				c.fastDropped = 0
+				c.lastFastDropReport = time.Now()
+			}
+			return
+		}
+		if err := c.fast.SendText(cmd.Data); err != nil {
+			fmt.Fprintf(os.Stderr, "[WebRTC:%s] fast send failed: %v\n", c.peerID, err)
+		}
 	}
 }
 

@@ -15,6 +15,8 @@ The host Arduino owns the game session. Multiple browser clients and the P2
 Arduino can join the same room; each browser displays the same game state.
 The P2 Arduino sends its sensor input to the host, which accepts it only during
 the P2 turn in `versus-arduino` mode.
+P2 analog samples use the unordered fast channel with sequence numbers, so the
+host ignores late samples instead of applying stale controls.
 
 Run the same `main.py` program on both Arduino boards:
 

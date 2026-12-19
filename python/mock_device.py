@@ -57,7 +57,7 @@ def apply_server_input(game, sensors, command):
     raise ValueError(f"Unknown input type: {command.get('type')!r}.")
 
 
-def run_server(seed, wait_for_start=False):
+def run_server(seed, wait_for_start=False, omit_start_lobby_state=False):
     game = GameEngine(seed=seed)
     sensors = GameSensorController()
     if wait_for_start:
@@ -79,13 +79,16 @@ def run_server(seed, wait_for_start=False):
                 and command.get("type") == "lobby_start"
             ):
                 game = GameEngine(seed=seed)
-                emit({
-                    "type": "lobby_state",
-                    "phase": "playing",
-                    "game_mode": sensors.game_mode,
-                    "peers": [],
-                })
-                packets = [game.message()]
+                if not omit_start_lobby_state:
+                    emit({
+                        "type": "lobby_state",
+                        "phase": "playing",
+                        "game_mode": sensors.game_mode,
+                        "peers": [],
+                    })
+                game_state = game.message()
+                game_state["phase"] = "playing"
+                packets = [game_state]
             else:
                 packets = apply_server_input(game, sensors, command)
         except (json.JSONDecodeError, ValueError) as error:
@@ -143,11 +146,20 @@ def main():
         action="store_true",
         help="wait for a lobby_start command before emitting the initial game state",
     )
+    parser.add_argument(
+        "--omit-start-lobby-state",
+        action="store_true",
+        help="test that a playing game_state can advance the client without lobby_state",
+    )
     parser.add_argument("--seed", type=int, default=GameEngine.DEFAULT_SEED)
     args = parser.parse_args()
 
     if args.server:
-        run_server(args.seed, wait_for_start=args.wait_for_start)
+        run_server(
+            args.seed,
+            wait_for_start=args.wait_for_start,
+            omit_start_lobby_state=args.omit_start_lobby_state,
+        )
     else:
         run_interactive(args.seed)
 
