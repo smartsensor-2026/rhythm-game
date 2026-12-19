@@ -43,29 +43,29 @@ class WebRTCBridge:
 
         self._proc: Optional[subprocess.Popen] = None
         self._write_lock = threading.Lock()
-        self._connected = False
+        self._connected_peers = set()
         self._room_code: Optional[str] = self._join_room
 
         self._on_ready_cb: Optional[Callable[[str], None]] = None
-        self._on_connect_cb: Optional[Callable[[], None]] = None
-        self._on_disconnect_cb: Optional[Callable[[], None]] = None
-        self._on_message_cb: Optional[Callable[[str, str], None]] = None
+        self._on_connect_cb: Optional[Callable[[str], None]] = None
+        self._on_disconnect_cb: Optional[Callable[[str], None]] = None
+        self._on_message_cb: Optional[Callable[[str, str, str], None]] = None
         self._on_error_cb: Optional[Callable[[str], None]] = None
 
     def on_ready(self, fn: Callable[[str], None]):
         self._on_ready_cb = fn
         return fn
 
-    def on_connect(self, fn: Callable[[], None]):
+    def on_connect(self, fn: Callable[[str], None]):
         self._on_connect_cb = fn
         return fn
 
-    def on_disconnect(self, fn: Callable[[], None]):
+    def on_disconnect(self, fn: Callable[[str], None]):
         self._on_disconnect_cb = fn
         return fn
 
-    def on_message(self, fn: Callable[[str, str], None]):
-        """fn(data: str, channel: str) 형태로 호출됨"""
+    def on_message(self, fn: Callable[[str, str, str], None]):
+        """fn(data: str, channel: str, peer_id: str) 형태로 호출됨"""
         self._on_message_cb = fn
         return fn
 
@@ -76,7 +76,7 @@ class WebRTCBridge:
 
     @property
     def is_connected(self) -> bool:
-        return self._connected
+        return bool(self._connected_peers)
 
     @property
     def room_code(self) -> Optional[str]:
@@ -117,7 +117,7 @@ class WebRTCBridge:
 
     def stop(self):
         """App 종료 시 오케스트레이터가 자동 호출"""
-        self._connected = False
+        self._connected_peers.clear()
         proc = self._proc
         self._proc = None
         if not proc:
@@ -136,20 +136,23 @@ class WebRTCBridge:
         except subprocess.TimeoutExpired:
             proc.kill()
 
-    def send(self, data: str, channel: str = "fast"):
+    def send(self, data: str, channel: str = "fast", peer_id: Optional[str] = None):
         """channel: 'fast'(초저지연 UDP) 또는 'reliable'(신뢰성 보장)"""
-        if not self._connected or not self._proc or not self._proc.stdin:
+        if not self.is_connected or not self._proc or not self._proc.stdin:
             return
-        payload = json.dumps({"cmd": "send", "channel": channel, "data": data}) + "\n"
+        command = {"cmd": "send", "channel": channel, "data": data}
+        if peer_id:
+            command["peer_id"] = peer_id
+        payload = json.dumps(command) + "\n"
         with self._write_lock:
             try:
                 self._proc.stdin.write(payload)
                 self._proc.stdin.flush()
             except BrokenPipeError:
-                self._connected = False
+                self._connected_peers.clear()
 
-    def send_json(self, obj: dict, channel: str = "fast"):
-        self.send(json.dumps(obj, separators=(",", ":")), channel=channel)
+    def send_json(self, obj: dict, channel: str = "fast", peer_id: Optional[str] = None):
+        self.send(json.dumps(obj, separators=(",", ":")), channel=channel, peer_id=peer_id)
 
     def _emit_error(self, message: str):
         if self._on_error_cb:
@@ -186,20 +189,26 @@ class WebRTCBridge:
                 if self._on_ready_cb and self._room_code:
                     self._on_ready_cb(self._room_code)
             elif etype == "connected":
-                self._connected = True
+                peer_id = ev.get("peer_id", "")
+                self._connected_peers.add(peer_id)
                 if self._on_connect_cb:
-                    self._on_connect_cb()
+                    self._on_connect_cb(peer_id)
             elif etype == "disconnected":
-                self._connected = False
+                peer_id = ev.get("peer_id", "")
+                self._connected_peers.discard(peer_id)
                 if self._on_disconnect_cb:
-                    self._on_disconnect_cb()
+                    self._on_disconnect_cb(peer_id)
             elif etype == "message":
                 if self._on_message_cb:
-                    self._on_message_cb(ev.get("data", ""), ev.get("channel", "fast"))
+                    self._on_message_cb(
+                        ev.get("data", ""),
+                        ev.get("channel", "fast"),
+                        ev.get("peer_id", ""),
+                    )
             elif etype == "error":
                 self._emit_error(ev.get("error", "unknown error"))
 
-        if self._connected:
-            self._connected = False
+        for peer_id in tuple(self._connected_peers):
+            self._connected_peers.discard(peer_id)
             if self._on_disconnect_cb:
-                self._on_disconnect_cb()
+                self._on_disconnect_cb(peer_id)
