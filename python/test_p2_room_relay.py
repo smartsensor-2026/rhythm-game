@@ -190,41 +190,30 @@ class P2RoomRelayTests(unittest.TestCase):
 
 
     def test_rejoin_same_room_code_recreates_upstream_when_disconnected(self):
-        self.relay.handle_local_message(
-            "browser-1",
-            json.dumps({"type": "game_room_join", "host_device_room_id": "AB"}),
-            "reliable",
-        )
-        first = self.created_bridges[0]
-        first.is_connected = False
+        self._send_local({"type": "game_room_join", "host_device_room_id": "AB"})
+        first = self.bridges[0]
+        first.connected = False
 
-        self.relay.handle_local_message(
-            "browser-1",
-            json.dumps({"type": "game_room_join", "host_device_room_id": "AB"}),
-            "reliable",
-        )
+        self._send_local({"type": "game_room_join", "host_device_room_id": "AB"})
 
-        self.assertEqual(len(self.created_bridges), 2)
+        self.assertEqual(len(self.bridges), 2)
         self.assertTrue(first.stopped)
-        self.assertEqual(self.created_bridges[1].room_code, "AB")
-
+        self.assertEqual(self.bridges[1].options["room_code"], "AB")
 
     def test_replay_preserves_both_lobby_state_and_game_state(self):
-        self.relay.handle_local_message(
-            "browser-1",
-            json.dumps({"type": "game_room_join", "host_device_room_id": "AB"}),
-            "reliable",
-        )
-        upstream = self.created_bridges[0]
+        self._send_local({"type": "game_room_join", "host_device_room_id": "AB"})
+        upstream = self.bridges[0]
         upstream.connect("host")
         lobby = json.dumps({"type": "lobby_state", "phase": "lobby", "peers": []})
         game = json.dumps({"type": "game_state", "state": {"turn": 2}})
-        upstream.emit_message(lobby, "reliable", "host")
-        upstream.emit_message(game, "reliable", "host")
+        upstream.receive(lobby, "reliable", "host")
+        upstream.receive(game, "reliable", "host")
 
-        self.forwarded.clear()
+        self.browser_messages.clear()
         self.relay._replay_latest_states("browser-2")
-        replayed_types = [json.loads(data)["type"] for data, _, target in self.forwarded if target == "browser-2"]
+        replayed_types = [
+            msg["type"] for msg, _, target in self.browser_messages if target == "browser-2"
+        ]
         self.assertEqual(replayed_types, ["lobby_state", "game_state"])
 
 
