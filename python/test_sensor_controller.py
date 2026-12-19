@@ -43,21 +43,31 @@ class GameSensorControllerTests(unittest.TestCase):
         self.assertEqual(shot["event"]["type"], "shot_resolved")
         self.assertEqual(shot["event"]["actor"], "P1")
 
-    def test_encoder_aim_changes_one_degree_and_respects_bound_player(self):
+    def test_encoder_power_changes_five_percent_and_respects_bound_player(self):
         game = GameEngine()
         sensors = GameSensorController()
 
-        p1_packet = sensors.aim(game, 1)
+        p1_packet = sensors.adjust_power(game, -1)
         game.fire()
         sensors.set_game_mode("versus-arduino")
-        wrong_player_packet = sensors.aim(game, -1, bound_player="P1")
-        p2_packet = sensors.aim(game, -1, bound_player="P2")
+        wrong_player_packet = sensors.adjust_power(game, 1, bound_player="P1")
+        p2_packet = sensors.adjust_power(game, -1, bound_player="P2")
 
         self.assertEqual(p1_packet["event"]["actor"], "P1")
-        self.assertEqual(p1_packet["event"]["angle"], 34)
+        self.assertEqual(p1_packet["event"]["power"], 95)
         self.assertIsNone(wrong_player_packet)
         self.assertEqual(p2_packet["event"]["actor"], "P2")
-        self.assertEqual(p2_packet["event"]["angle"], 32)
+        self.assertEqual(p2_packet["event"]["power"], 95)
+
+    def test_analog_aim_remains_available_without_potentiometer_power(self):
+        game = GameEngine()
+        sensors = GameSensorController()
+
+        packets = sensors.process_analog(game, 512, 900, None, now=0)
+
+        self.assertEqual(packets[0]["event"]["type"], "aim_changed")
+        self.assertEqual(packets[0]["event"]["angle"], 34)
+        self.assertEqual(game.state["players"]["P1"]["power"], 100)
 
     def test_bot_turn_ignores_sensor_events_but_allows_remote_commands(self):
         game = GameEngine()

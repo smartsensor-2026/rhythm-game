@@ -96,7 +96,7 @@ class PeerHubTests(unittest.TestCase):
         self.hub.handle_message("arduino-p2", json.dumps({"type": "sensor_input", "event": "fire"}))
         self.assertEqual(self.session.game.state["active_player"], "P1")
 
-    def test_p2_encoder_input_adjusts_p2_aim_on_p2_turn(self):
+    def test_p2_encoder_input_adjusts_p2_power_on_p2_turn(self):
         self.hub.register_peer(
             "browser-1",
             self.browser_messages.append,
@@ -118,17 +118,17 @@ class PeerHubTests(unittest.TestCase):
 
         self.hub.handle_message(
             "arduino-p2",
-            json.dumps({"type": "sensor_input", "event": "aim", "direction": 1}),
+            json.dumps({"type": "sensor_input", "event": "power", "direction": -1}),
         )
 
-        aim_state = [
+        power_state = [
             message for message in self._decode(self.p2_messages)
             if message.get("type") == "game_state"
             and isinstance(message.get("event"), dict)
-            and message["event"].get("type") == "aim_changed"
+            and message["event"].get("type") == "power_changed"
         ][-1]
-        self.assertEqual(aim_state["event"]["actor"], "P2")
-        self.assertEqual(aim_state["event"]["angle"], 34)
+        self.assertEqual(power_state["event"]["actor"], "P2")
+        self.assertEqual(power_state["event"]["power"], 95)
 
     def test_lobby_start_broadcasts_lobby_and_game_state_to_all_peers(self):
         self.hub.register_peer("browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator")

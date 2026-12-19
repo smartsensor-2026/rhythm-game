@@ -39,7 +39,8 @@ class GameSensorController:
     def process_analog(self, game, x, y, power, now=None, bound_player=None):
         self._validate_analog_value(x, "X axis")
         self._validate_analog_value(y, "Y axis")
-        self._validate_analog_value(power, "Power")
+        if power is not None:
+            self._validate_analog_value(power, "Power")
 
         state = game.state
         if not self._can_control_turn(state, bound_player):
@@ -70,7 +71,7 @@ class GameSensorController:
             )
 
         active_player = game.state["active_player"]
-        if active_player is not None:
+        if active_player is not None and power is not None:
             current_power = game.state["players"][active_player]["power"]
             target_power = self._power_from_analog(power)
             if target_power != current_power:
@@ -96,15 +97,15 @@ class GameSensorController:
             "direction": player["facing"],
         })
 
-    def aim(self, game, direction, bound_player=None):
+    def adjust_power(self, game, direction, bound_player=None):
         if type(direction) is not int or direction not in (-1, 1):
-            raise ValueError("Aim direction must be -1 or 1.")
+            raise ValueError("Power direction must be -1 or 1.")
         if not self._can_control_turn(game.state, bound_player):
             return None
         return game.apply_command({
             "type": "game_command",
-            "action": "aim",
-            "delta": direction,
+            "action": "power",
+            "delta": direction * self.POWER_STEP,
         })
 
     def fire(self, game, bound_player=None):

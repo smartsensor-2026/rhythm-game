@@ -6,8 +6,8 @@ projectile trajectories, applies blast damage, and ends the match on a win or
 draw. `sensor_controller.py` maps Arduino sensor samples to game actions:
 
 - A0 joystick X: movement (center 512, dead zone ±80)
-- D4 rotary encoder CLK and D5 DT: aim (clockwise +1°, counter-clockwise -1° per detent)
-- A2 potentiometer: launch power (0–100%, in 5% steps)
+- A1 joystick Y: aim (center 512, dead zone ±80)
+- D4 rotary encoder CLK and D5 DT: power (clockwise +5%, counter-clockwise -5% per detent)
 - D2 shock sensor: fire
 - D3 active-low button: jump
 
@@ -56,8 +56,9 @@ python mock_device.py --server --seed 1
 ```
 
 The process emits an initial state and accepts `game_settings`, `sensor_input`
-(`analog`, `jump`, or `fire`), and bot `game_command` JSON Lines on stdin.
-Analog sensor messages contain raw `x`, `y`, and `power` values from 0 to 1023.
+(`analog`, `power`, `jump`, or `fire`), and bot `game_command` JSON Lines on
+stdin. Analog sensor messages contain raw `x`, `y`, and optional `power` values
+from 0 to 1023.
 Run the Python tests with:
 
 ```powershell
