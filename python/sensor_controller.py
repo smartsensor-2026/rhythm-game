@@ -10,15 +10,12 @@ class GameSensorController:
     GAME_MODES = ("versus-player", "versus-bot", "versus-arduino")
     PLAYER_IDS = ("P1", "P2")
     keyboard_play = False
-    POWER_NOISE = 15  # 가변저항 값이 이보다 크게 바뀌어야 돌린 것으로 본다
 
     def __init__(self, clock=time.monotonic):
         self._clock = clock
         self._game_mode = "versus-player"
         self._axis_directions = {"move": 0, "aim": 0}
         self._axis_times = {"move": None, "aim": None}
-        self._power_reading = None
-        self._power_turn = None
 
     @property
     def game_mode(self):
@@ -45,7 +42,8 @@ class GameSensorController:
     def process_analog(self, game, x, y, power, now=None, bound_player=None):
         self._validate_analog_value(x, "X axis")
         self._validate_analog_value(y, "Y axis")
-        self._validate_analog_value(power, "Power")
+        if power is not None:
+            self._validate_analog_value(power, "Power")
 
         state = game.state
         if not self._can_control_turn(state, bound_player):
@@ -76,15 +74,7 @@ class GameSensorController:
             )
 
         active_player = game.state["active_player"]
-        # 키보드로 바꾼 세기를 덮어쓰지 않도록, 돌렸거나 새 턴일 때만 적용
-        turn = (id(game), game.state["turn"])
-        pot_used = (
-            turn != self._power_turn
-            or abs(power - self._power_reading) > self.POWER_NOISE
-        )
-        if active_player is not None and pot_used:
-            self._power_turn = turn
-            self._power_reading = power
+        if active_player is not None and power is not None:
             current_power = game.state["players"][active_player]["power"]
             target_power = self._power_from_analog(power)
             if target_power != current_power:
@@ -108,6 +98,17 @@ class GameSensorController:
             "type": "game_command",
             "action": "jump",
             "direction": player["facing"],
+        })
+
+    def adjust_power(self, game, direction, bound_player=None):
+        if type(direction) is not int or direction not in (-1, 1):
+            raise ValueError("Power direction must be -1 or 1.")
+        if not self._can_control_turn(game.state, bound_player):
+            return None
+        return game.apply_command({
+            "type": "game_command",
+            "action": "power",
+            "delta": direction * self.POWER_STEP,
         })
 
     def fire(self, game, bound_player=None):

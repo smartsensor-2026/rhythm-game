@@ -4,11 +4,13 @@
 
 ArduinoLEDMatrix matrix;
 
-const int FIRE_PIN = 4;  // 조이스틱 SW (누르면 LOW)
+const int FIRE_PIN = 2;  // 엔코더 SW (누르면 LOW)
+const int ENCODER_CLK_PIN = 4;
+const int ENCODER_DT_PIN = 5;
 const int JUMP_PIN = 3;
 const int JOYSTICK_X_PIN = A0;
 const int JOYSTICK_Y_PIN = A1;
-const int POWER_POT_PIN = A2;
+const unsigned long ENCODER_DEBOUNCE_MS = 5;
 const unsigned long DEBOUNCE_MS = 50;
 const unsigned long SENSOR_SAMPLE_INTERVAL_MS = 50;
 unsigned long lastFireTime = 0;
@@ -18,11 +20,19 @@ unsigned long lastJumpTime = 0;
 volatile bool firePending = false;
 volatile bool jumpPending = false;
 volatile bool samplePending = false;
+volatile int encoderSteps = 0;
+volatile unsigned long lastEncoderTime = 0;
 struct k_timer sampleTimer;
 
 void onFireInterrupt() { firePending = true; }
 void onJumpInterrupt() { jumpPending = true; }
 void onSampleTimer(struct k_timer *timer) { samplePending = true; }
+void onEncoderInterrupt() {
+  unsigned long now = millis();
+  if (now - lastEncoderTime < ENCODER_DEBOUNCE_MS) return;
+  lastEncoderTime = now;
+  encoderSteps += digitalRead(ENCODER_DT_PIN) == HIGH ? 1 : -1;
+}
 
 uint8_t frame[8][13] = {0};
 
@@ -99,6 +109,8 @@ void on_web_cmd(String cmd) {
 void setup() {
   pinMode(FIRE_PIN, INPUT_PULLUP);
   pinMode(JUMP_PIN, INPUT_PULLUP);
+  pinMode(ENCODER_CLK_PIN, INPUT_PULLUP);
+  pinMode(ENCODER_DT_PIN, INPUT_PULLUP);
   matrix.begin();
   drawTwoChars('-', '-');
 
@@ -108,6 +120,7 @@ void setup() {
 
   attachInterrupt(digitalPinToInterrupt(FIRE_PIN), onFireInterrupt, FALLING);
   attachInterrupt(digitalPinToInterrupt(JUMP_PIN), onJumpInterrupt, FALLING);
+  attachInterrupt(digitalPinToInterrupt(ENCODER_CLK_PIN), onEncoderInterrupt, FALLING);
   k_timer_init(&sampleTimer, onSampleTimer, NULL);
   k_timer_start(&sampleTimer, K_MSEC(SENSOR_SAMPLE_INTERVAL_MS), K_MSEC(SENSOR_SAMPLE_INTERVAL_MS));
 }
@@ -132,14 +145,20 @@ void loop() {
     }
   }
 
+  if (encoderSteps != 0) {
+    int direction = encoderSteps > 0 ? 1 : -1;
+    noInterrupts();
+    encoderSteps -= direction;
+    interrupts();
+    Bridge.call("on_power_encoder", direction);
+  }
+
   if (samplePending) {
     samplePending = false;
     String sample = "{\"x\":";
     sample += analogRead(JOYSTICK_X_PIN);
     sample += ",\"y\":";
     sample += analogRead(JOYSTICK_Y_PIN);
-    sample += ",\"power\":";
-    sample += analogRead(POWER_POT_PIN);
     sample += "}";
     Bridge.call("on_analog_input", sample);
   }

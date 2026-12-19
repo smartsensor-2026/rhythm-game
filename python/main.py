@@ -156,7 +156,6 @@ def on_analog_input(data: str):
             "sequence": sensor_sample_sequence,
             "x": sample.get("x"),
             "y": sample.get("y"),
-            "power": sample.get("power"),
         }, channel="fast")
 
 
@@ -187,6 +186,17 @@ def on_jump():
         relay.send_sensor_input({"type": "sensor_input", "event": "jump"})
 
 
+def on_power_encoder(direction: int):
+    if not SENSORS_ENABLED or direction not in (-1, 1):
+        return
+    if DEVICE_ROLE == "P1":
+        if bridge.is_connected:
+            hub.handle_local_power(direction)
+    elif relay.is_connected:
+        relay.send_sensor_input({"type": "sensor_input", "event": "power", "direction": direction})
+
+
+Bridge.provide("on_power_encoder", on_power_encoder)
 Bridge.provide("on_hit", on_shock_hit)
 Bridge.provide("on_analog_input", on_analog_input)
 Bridge.provide("on_jump", on_jump)
