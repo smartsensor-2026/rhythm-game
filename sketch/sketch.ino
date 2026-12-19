@@ -8,14 +8,15 @@ const int JUMP_PIN = 3;
 const int JOYSTICK_X_PIN = A0;
 const int JOYSTICK_Y_PIN = A1;
 const int POWER_POT_PIN = A2;
-const unsigned long DEBOUNCE_MS = 35;
+const unsigned long SHOCK_HOLD_MS = 300;
 const unsigned long JUMP_DEBOUNCE_MS = 35;
 const unsigned long SENSOR_SAMPLE_INTERVAL_MS = 50;
-unsigned long lastHitTime = 0;
+unsigned long shockHighSince = 0;
 unsigned long lastJumpTime = 0;
 unsigned long lastSensorSampleTime = 0;
 int previousShockState = LOW;
 int previousJumpState = HIGH;
+bool shockHoldPending = false;
 
 uint8_t frame[8][13] = {0};
 
@@ -94,8 +95,7 @@ void setup() {
   pinMode(JUMP_PIN, INPUT_PULLUP);
   previousShockState = digitalRead(SHOCK_PIN);
   previousJumpState = digitalRead(JUMP_PIN);
-  lastHitTime = millis();
-  lastJumpTime = lastHitTime;
+  lastJumpTime = millis();
   matrix.begin();
   drawTwoChars('-', '-');
 
@@ -110,10 +110,15 @@ void loop() {
   unsigned long now = millis();
   int shockState = digitalRead(SHOCK_PIN);
   if (shockState == HIGH && previousShockState == LOW) {
-    if (now - lastHitTime >= DEBOUNCE_MS) {
-      lastHitTime = now;
-      Bridge.call("on_hit");
-    }
+    shockHighSince = now;
+    shockHoldPending = true;
+  }
+  if (shockState == LOW) {
+    shockHoldPending = false;
+  }
+  if (shockHoldPending && now - shockHighSince >= SHOCK_HOLD_MS) {
+    shockHoldPending = false;
+    Bridge.call("on_hit");
   }
   previousShockState = shockState;
 
