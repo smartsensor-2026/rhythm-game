@@ -9,6 +9,7 @@ class GameSensorController:
     POWER_STEP = 5
     GAME_MODES = ("versus-player", "versus-bot", "versus-arduino")
     PLAYER_IDS = ("P1", "P2")
+    keyboard_play = False
 
     def __init__(self, clock=time.monotonic):
         self._clock = clock
@@ -30,6 +31,8 @@ class GameSensorController:
         state = game.state
         if state["status"] != "player_turn" or state["active_player"] is None:
             return False
+        if self._game_mode == "versus-player" and self.keyboard_play:  # 키보드로 현재 차례 조작
+            return True
         if self._game_mode == "versus-bot":
             return state["active_player"] == "P2" and (actor is None or actor == "P2")
         if self._game_mode == "versus-arduino":

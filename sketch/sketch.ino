@@ -1,27 +1,38 @@
 #include <Arduino_RouterBridge.h>
 #include <Arduino_LED_Matrix.h>
+#include <zephyr/kernel.h>
 
 ArduinoLEDMatrix matrix;
 
-const int SHOCK_PIN = 2;
-const int JUMP_PIN = 3;
+const int FIRE_PIN = 2;  // 엔코더 SW (누르면 LOW)
 const int ENCODER_CLK_PIN = 4;
 const int ENCODER_DT_PIN = 5;
+const int JUMP_PIN = 3;
 const int JOYSTICK_X_PIN = A0;
 const int JOYSTICK_Y_PIN = A1;
-const unsigned long SHOCK_COOLDOWN_MS = 300;
-const unsigned long JUMP_DEBOUNCE_MS = 35;
 const unsigned long ENCODER_DEBOUNCE_MS = 5;
+const unsigned long DEBOUNCE_MS = 50;
 const unsigned long SENSOR_SAMPLE_INTERVAL_MS = 50;
-unsigned long lastHitTime = 0;
+unsigned long lastFireTime = 0;
 unsigned long lastJumpTime = 0;
-unsigned long lastEncoderStepTime = 0;
-unsigned long lastSensorSampleTime = 0;
-int previousShockState = LOW;
-int previousJumpState = HIGH;
-int previousEncoderClkState = HIGH;
-bool hasHit = false;
-bool hasEncoderStep = false;
+
+// 인터럽트와 타이머는 표시만 하고, 처리는 loop()에서 한다
+volatile bool firePending = false;
+volatile bool jumpPending = false;
+volatile bool samplePending = false;
+volatile int encoderSteps = 0;
+volatile unsigned long lastEncoderTime = 0;
+struct k_timer sampleTimer;
+
+void onFireInterrupt() { firePending = true; }
+void onJumpInterrupt() { jumpPending = true; }
+void onSampleTimer(struct k_timer *timer) { samplePending = true; }
+void onEncoderInterrupt() {
+  unsigned long now = millis();
+  if (now - lastEncoderTime < ENCODER_DEBOUNCE_MS) return;
+  lastEncoderTime = now;
+  encoderSteps += digitalRead(ENCODER_DT_PIN) == HIGH ? 1 : -1;
+}
 
 uint8_t frame[8][13] = {0};
 
@@ -96,65 +107,54 @@ void on_web_cmd(String cmd) {
 }
 
 void setup() {
-  pinMode(SHOCK_PIN, INPUT);
+  pinMode(FIRE_PIN, INPUT_PULLUP);
   pinMode(JUMP_PIN, INPUT_PULLUP);
   pinMode(ENCODER_CLK_PIN, INPUT_PULLUP);
   pinMode(ENCODER_DT_PIN, INPUT_PULLUP);
-  previousShockState = digitalRead(SHOCK_PIN);
-  previousJumpState = digitalRead(JUMP_PIN);
-  previousEncoderClkState = digitalRead(ENCODER_CLK_PIN);
-  lastHitTime = millis();
-  lastJumpTime = lastHitTime;
   matrix.begin();
   drawTwoChars('-', '-');
 
   Bridge.begin();
   Bridge.provide("show_room_code", show_room_code);
   Bridge.provide("on_web_cmd", on_web_cmd);
+
+  attachInterrupt(digitalPinToInterrupt(FIRE_PIN), onFireInterrupt, FALLING);
+  attachInterrupt(digitalPinToInterrupt(JUMP_PIN), onJumpInterrupt, FALLING);
+  attachInterrupt(digitalPinToInterrupt(ENCODER_CLK_PIN), onEncoderInterrupt, FALLING);
+  k_timer_init(&sampleTimer, onSampleTimer, NULL);
+  k_timer_start(&sampleTimer, K_MSEC(SENSOR_SAMPLE_INTERVAL_MS), K_MSEC(SENSOR_SAMPLE_INTERVAL_MS));
 }
 
 void loop() {
   Bridge.update();
-
   unsigned long now = millis();
-  int shockState = digitalRead(SHOCK_PIN);
-  if (
-    shockState == HIGH &&
-    previousShockState == LOW &&
-    (!hasHit || now - lastHitTime >= SHOCK_COOLDOWN_MS)
-  ) {
-    hasHit = true;
-    lastHitTime = now;
-    Bridge.call("on_hit");
-  }
-  previousShockState = shockState;
 
-  int encoderClkState = digitalRead(ENCODER_CLK_PIN);
-  if (
-    previousEncoderClkState == HIGH &&
-    encoderClkState == LOW &&
-    (!hasEncoderStep || now - lastEncoderStepTime >= ENCODER_DEBOUNCE_MS)
-  ) {
-    hasEncoderStep = true;
-    lastEncoderStepTime = now;
-    int direction = digitalRead(ENCODER_DT_PIN) == HIGH ? 1 : -1;
+  if (firePending) {
+    firePending = false;
+    if (now - lastFireTime >= DEBOUNCE_MS && digitalRead(FIRE_PIN) == LOW) {
+      lastFireTime = now;
+      Bridge.call("on_hit");
+    }
+  }
+
+  if (jumpPending) {
+    jumpPending = false;
+    if (now - lastJumpTime >= DEBOUNCE_MS && digitalRead(JUMP_PIN) == LOW) {
+      lastJumpTime = now;
+      Bridge.call("on_jump");
+    }
+  }
+
+  if (encoderSteps != 0) {
+    int direction = encoderSteps > 0 ? 1 : -1;
+    noInterrupts();
+    encoderSteps -= direction;
+    interrupts();
     Bridge.call("on_power_encoder", direction);
   }
-  previousEncoderClkState = encoderClkState;
 
-  int jumpState = digitalRead(JUMP_PIN);
-  if (
-    jumpState == LOW &&
-    previousJumpState == HIGH &&
-    now - lastJumpTime >= JUMP_DEBOUNCE_MS
-  ) {
-    lastJumpTime = now;
-    Bridge.call("on_jump");
-  }
-  previousJumpState = jumpState;
-
-  if (now - lastSensorSampleTime >= SENSOR_SAMPLE_INTERVAL_MS) {
-    lastSensorSampleTime = now;
+  if (samplePending) {
+    samplePending = false;
     String sample = "{\"x\":";
     sample += analogRead(JOYSTICK_X_PIN);
     sample += ",\"y\":";

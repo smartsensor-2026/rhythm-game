@@ -303,6 +303,22 @@ class PeerHubTests(unittest.TestCase):
         self.assertEqual(self.session.phase, "playing")
         self.assertEqual(self.session.game.state["turn"], turn_before)
 
+class ShotLockTests(unittest.TestCase):
+    def test_input_is_ignored_while_the_shell_is_flying(self):
+        session = GameSession()
+        hub = PeerHub(session)
+        hub.shot_frame_seconds = 10
+        session.start_match()
+        hub.handle_local_fire()
+        x = session.game.state["players"]["P2"]["x"]
+
+        hub.handle_message("b", '{"type":"game_command","action":"move","direction":-1}')
+        hub.handle_local_jump()
+
+        self.assertEqual(session.game.state["players"]["P2"]["x"], x)
+        hub.handle_message("b", '{"type":"game_command","action":"restart"}')
+        self.assertFalse(hub.shot_in_flight())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,9 +2,11 @@ import atexit
 import json
 import os
 from arduino.app_utils import App, Bridge
+from game_engine import GameEngine
 from game_session import GameSession
 from peer_hub import PeerHub
 from p2_room_relay import P2RoomRelay
+from sensor_controller import GameSensorController
 from webrtc import WebRTCBridge
 
 SIGNALING_URL = os.getenv(
@@ -18,8 +20,17 @@ if DEVICE_ROLE not in ("P1", "P2"):
 
 session = GameSession() if DEVICE_ROLE == "P1" else None
 hub = PeerHub(session) if session is not None else None
+if hub is not None:
+    # 웹 화면의 포탄 애니메이션 시간과 같게 (GameCanvas.tsx)
+    hub.shot_frame_seconds = 0.04
+    hub.explosion_seconds = 0.45
 connected_peers = set()
 sensor_sample_sequence = 0
+SENSORS_ENABLED = True   # False면 조이스틱/엔코더 값을 무시
+KEYBOARD_PLAY = True     # 핫시트에서도 노트북 키보드로 조작
+UNLIMITED_JUMP = False   # 테스트용: True면 점프 횟수 제한 없음
+GameSensorController.keyboard_play = KEYBOARD_PLAY
+GameEngine.unlimited_jump = UNLIMITED_JUMP
 
 bridge = WebRTCBridge(
     signaling_url=SIGNALING_URL,
@@ -118,6 +129,9 @@ def on_message(data: str, channel: str, peer_id: str):
 def on_analog_input(data: str):
     global sensor_sample_sequence
 
+    if not SENSORS_ENABLED:
+        return
+
     if DEVICE_ROLE == "P1":
         if not bridge.is_connected:
             return
@@ -168,6 +182,8 @@ def on_jump():
 
 
 def on_power_encoder(direction: int):
+    if not SENSORS_ENABLED:
+        return
     if type(direction) is not int or direction not in (-1, 1):
         print(f"[Encoder] Ignored invalid power direction: {direction!r}")
         return
@@ -180,6 +196,7 @@ def on_power_encoder(direction: int):
             "event": "power",
             "direction": direction,
         })
+
 
 
 Bridge.provide("on_hit", on_shock_hit)
