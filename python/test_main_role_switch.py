@@ -212,5 +212,56 @@ class MainRoleSwitchTests(unittest.TestCase):
         self.assertEqual(fake_bridge.calls[-1], ("show_room_code", ("RF",)))
 
 
+    def test_abnormal_disconnect_clears_stale_peer_and_restores_room_code(self):
+        main_mod, fake_bridge = load_main_module()
+        local_bridge = FakeWebRTCBridge.instances[0]
+        local_bridge.is_connected = True
+        main_mod.on_connect("browser-1")
+        main_mod.on_message(
+            json.dumps({"type": "game_room_join", "host_device_room_id": "4F"}),
+            "reliable",
+            "browser-1",
+        )
+        upstream = FakeWebRTCBridge.instances[1]
+        upstream.is_connected = True
+
+        # Drop bridge without firing on_disconnect
+        local_bridge.is_connected = False
+        main_mod.on_analog_input(json.dumps({"x": 512, "y": 512}))
+
+        self.assertEqual(main_mod.connected_peers, set())
+        self.assertTrue(upstream.stopped)
+        self.assertEqual(main_mod.device_role, "P1")
+        self.assertEqual(fake_bridge.calls[-1], ("show_room_code", ("RF",)))
+
+    def test_on_error_while_disconnected_clears_stale_peer(self):
+        main_mod, fake_bridge = load_main_module()
+        local_bridge = FakeWebRTCBridge.instances[0]
+        local_bridge.is_connected = True
+        main_mod.on_connect("browser-1")
+        self.assertEqual(fake_bridge.calls[-1], ("show_room_code", ("OK",)))
+
+        local_bridge.is_connected = False
+        main_mod.on_error("ice failed")
+
+        self.assertEqual(main_mod.connected_peers, set())
+        self.assertEqual(fake_bridge.calls[-1], ("show_room_code", ("RF",)))
+
+    def test_ping_replies_with_pong(self):
+        main_mod, _ = load_main_module()
+        local_bridge = FakeWebRTCBridge.instances[0]
+        local_bridge.is_connected = True
+        main_mod.on_connect("browser-1")
+        local_bridge.sent.clear()
+
+        main_mod.on_message(json.dumps({"type": "ping"}), "reliable", "browser-1")
+
+        self.assertEqual(len(local_bridge.sent), 1)
+        payload, channel, target = local_bridge.sent[0]
+        self.assertEqual(json.loads(payload), {"type": "pong"})
+        self.assertEqual(channel, "reliable")
+        self.assertEqual(target, "browser-1")
+
+
 if __name__ == "__main__":
     unittest.main()

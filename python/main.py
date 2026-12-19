@@ -1,6 +1,7 @@
 import atexit
 import json
 import os
+import time
 from arduino.app_utils import App, Bridge
 from game_engine import GameEngine
 from game_session import GameSession
@@ -23,6 +24,7 @@ hub = PeerHub(session)
 hub.shot_frame_seconds = 0.04
 hub.explosion_seconds = 0.45
 connected_peers = set()
+peer_last_seen = {}
 sensor_sample_sequence = 0
 SENSORS_ENABLED = True   # False면 조이스틱/엔코더 값을 무시
 KEYBOARD_PLAY = True     # 핫시트에서도 노트북 키보드로 조작
@@ -97,8 +99,27 @@ def reset_to_p1_mode():
     print("[Role] Reset to P1 host mode.")
 
 
+def cleanup_stale_peers():
+    """on_disconnect가 누락된 비정상 단절 시 유령 피어를 정리하고 방 코드를 복구."""
+    if not connected_peers or bridge.is_connected:
+        return False
+    stale_peers = list(connected_peers)
+    connected_peers.clear()
+    for peer_id in stale_peers:
+        peer_last_seen.pop(peer_id, None)
+        print(f"[WebRTC:{peer_id}] Cleared stale peer (bridge disconnected)")
+        if device_role == "P1":
+            hub.unregister_peer(peer_id)
+    reset_to_p1_mode()
+    if bridge.room_code:
+        Bridge.call("show_room_code", bridge.room_code)
+    return True
+
+
 @bridge.on_ready
 def on_ready(code: str):
+    if not bridge.is_connected:
+        cleanup_stale_peers()
     print(f"[WebRTC] Room Ready: {code}")
     Bridge.call("show_room_code", code)
 
@@ -106,6 +127,7 @@ def on_ready(code: str):
 @bridge.on_connect
 def on_connect(peer_id: str):
     connected_peers.add(peer_id)
+    peer_last_seen[peer_id] = time.monotonic()
     print(f"[WebRTC:{peer_id}] Connected")
 
     if device_role == "P2":
@@ -124,6 +146,7 @@ def on_connect(peer_id: str):
 @bridge.on_disconnect
 def on_disconnect(peer_id: str):
     connected_peers.discard(peer_id)
+    peer_last_seen.pop(peer_id, None)
     print(f"[WebRTC:{peer_id}] Disconnected")
     if device_role == "P1":
         hub.unregister_peer(peer_id)
@@ -133,14 +156,24 @@ def on_disconnect(peer_id: str):
             Bridge.call("show_room_code", bridge.room_code)
 
 
+@bridge.on_error
+def on_error(error):
+    print(f"[WebRTC] Error: {error}")
+    cleanup_stale_peers()
+
+
 @bridge.on_message
 def on_message(data: str, channel: str, peer_id: str):
+    peer_last_seen[peer_id] = time.monotonic()
     if channel != "fast":
         print(f"[WebRTC:{peer_id} <-] ({channel}) {data}")
     try:
         parsed = json.loads(data)
     except json.JSONDecodeError:
         parsed = None
+    if isinstance(parsed, dict) and parsed.get("type") == "ping":
+        bridge.send(json.dumps({"type": "pong"}), channel="reliable", peer_id=peer_id)
+        return
     if isinstance(parsed, dict) and parsed.get("type") == "game_room_join":
         switch_to_p2_mode()
     if device_role == "P2" and relay.handle_local_message(peer_id, data, channel):
@@ -153,6 +186,7 @@ def on_message(data: str, channel: str, peer_id: str):
 def on_analog_input(data: str):
     global sensor_sample_sequence
 
+    cleanup_stale_peers()
     if not SENSORS_ENABLED:
         return
 
@@ -183,6 +217,7 @@ def on_analog_input(data: str):
 
 
 def on_shock_hit():
+    cleanup_stale_peers()
     if device_role == "P1":
         if not bridge.is_connected:
             return
@@ -197,6 +232,7 @@ def on_shock_hit():
 
 
 def on_jump():
+    cleanup_stale_peers()
     if device_role == "P1":
         if not bridge.is_connected:
             return
@@ -206,6 +242,7 @@ def on_jump():
 
 
 def on_power_encoder(direction: int):
+    cleanup_stale_peers()
     if not SENSORS_ENABLED:
         return
     if type(direction) is not int or direction not in (-1, 1):
