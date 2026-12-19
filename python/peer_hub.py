@@ -1,4 +1,5 @@
 import json
+import time
 
 
 class PeerHub:
@@ -13,6 +14,10 @@ class PeerHub:
         self._senders = {}
         self._state_sequence = 0
         self._sensor_sequences = {}
+        # 포탄이 날아가는 동안 입력을 막는 시간 (0이면 막지 않음)
+        self.shot_frame_seconds = 0
+        self.explosion_seconds = 0
+        self._busy_until = 0
 
     def register_peer(self, peer_id, send_fn, kind="browser", preferred_role=None):
         self._senders[peer_id] = send_fn
@@ -42,7 +47,14 @@ class PeerHub:
         send_fn(self._encode(packet))
         return True
 
+    def shot_in_flight(self):
+        return time.monotonic() < self._busy_until
+
     def broadcast(self, packet):
+        event = packet.get("event")
+        if isinstance(event, dict) and event.get("type") == "shot_resolved":
+            flight = (len(event["trace"]) - 1) * self.shot_frame_seconds
+            self._busy_until = time.monotonic() + flight + self.explosion_seconds
         encoded = self._encode(packet)
         for send_fn in list(self._senders.values()):
             send_fn(encoded)
@@ -148,9 +160,13 @@ class PeerHub:
 
     def _handle_game_command(self, peer_id, message):
         if message.get("action") == "restart":
+            self._busy_until = 0
             packet = self.session.start_match(seed=self.session.game.seed + 1)
             self.broadcast(self.session.lobby_state())
             self.broadcast(packet)
+            return
+
+        if self.shot_in_flight():
             return
 
         actor = "P2" if self.session.game_mode == "versus-bot" else self.session.peer_role(peer_id)
@@ -171,6 +187,8 @@ class PeerHub:
         self.broadcast(packet)
 
     def _apply_sensor_analog(self, peer_id, x, y, power, now=None):
+        if self.shot_in_flight():
+            return
         controller = self.session.controller_for(peer_id)
         if controller is None:
             self.send_to(peer_id, self._error_packet(ValueError("Peer is not an Arduino controller.")))
@@ -195,6 +213,8 @@ class PeerHub:
         controller = self.session.controller_for(peer_id)
         if controller is None:
             self.send_to(peer_id, self._error_packet(ValueError("Peer is not an Arduino controller.")))
+            return
+        if self.shot_in_flight():
             return
         bound_player = self._bound_player_for(peer_id)
         if action == "jump":

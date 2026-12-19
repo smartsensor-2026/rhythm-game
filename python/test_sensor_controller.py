@@ -84,6 +84,19 @@ class GameSensorControllerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sensors.process_analog(GameEngine(), 1024, 512, 512, now=0)
 
+class PotentiometerAndKeyboardTests(unittest.TestCase):
+    def test_idle_potentiometer_does_not_overwrite_keyboard_power(self):
+        game = GameEngine()
+        sensors = GameSensorController()
+
+        sensors.process_analog(game, 512, 512, 1023, now=0.0)
+        game.adjust_power(-20)
+        sensors.process_analog(game, 512, 512, 1018, now=1.0)
+        self.assertEqual(game.state["players"]["P1"]["power"], 80)
+
+        sensors.process_analog(game, 512, 512, 512, now=2.0)
+        self.assertEqual(game.state["players"]["P1"]["power"], 50)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,13 +20,18 @@ if DEVICE_ROLE not in ("P1", "P2"):
 
 session = GameSession() if DEVICE_ROLE == "P1" else None
 hub = PeerHub(session) if session is not None else None
+if hub is not None:
+    # 웹 화면의 포탄 애니메이션 시간과 같게 (GameCanvas.tsx)
+    hub.shot_frame_seconds = 0.04
+    hub.explosion_seconds = 0.45
 connected_peers = set()
 sensor_sample_sequence = 0
 shock_input_debouncer = ShockInputDebouncer()
-# True면 조이스틱/가변저항 값을 무시 (노트북 키보드 조작). 시연 때는 False
-KEYBOARD_ONLY = True
-GameSensorController.keyboard_play = KEYBOARD_ONLY
-GameEngine.unlimited_jump = KEYBOARD_ONLY  # 테스트 중에는 점프 횟수 제한 없음
+SENSORS_ENABLED = True   # False면 조이스틱/가변저항 값을 무시
+KEYBOARD_PLAY = True     # 핫시트에서도 노트북 키보드로 조작
+UNLIMITED_JUMP = False   # 테스트용: True면 점프 횟수 제한 없음
+GameSensorController.keyboard_play = KEYBOARD_PLAY
+GameEngine.unlimited_jump = UNLIMITED_JUMP
 
 bridge = WebRTCBridge(
     signaling_url=SIGNALING_URL,
@@ -125,7 +130,7 @@ def on_message(data: str, channel: str, peer_id: str):
 def on_analog_input(data: str):
     global sensor_sample_sequence
 
-    if KEYBOARD_ONLY:
+    if not SENSORS_ENABLED:
         return
 
     if DEVICE_ROLE == "P1":
