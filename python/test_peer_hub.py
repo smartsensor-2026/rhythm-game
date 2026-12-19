@@ -329,5 +329,20 @@ class ShotLockTests(unittest.TestCase):
         self.assertEqual(self.browser_messages, [])
 
 
+    def test_reregistering_peer_resets_fast_sensor_sequence(self):
+        self.hub.register_peer(
+            "browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator"
+        )
+        self.hub.register_peer(
+            "arduino-p2", self.p2_messages.append, kind="arduino", preferred_role="P2"
+        )
+        self.hub.handle_message("browser-1", json.dumps({"type": "lobby_start", "seed": 1}))
+        self.hub._sensor_sequences["arduino-p2"] = 999
+        self.hub.register_peer(
+            "arduino-p2", self.p2_messages.append, kind="arduino", preferred_role="P2"
+        )
+        self.assertNotIn("arduino-p2", self.hub._sensor_sequences)
+
+
 if __name__ == "__main__":
     unittest.main()

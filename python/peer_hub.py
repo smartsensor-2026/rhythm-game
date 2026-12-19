@@ -22,6 +22,7 @@ class PeerHub:
 
     def register_peer(self, peer_id, send_fn, kind="browser", preferred_role=None):
         self._senders[peer_id] = send_fn
+        self._sensor_sequences.pop(peer_id, None)
         peer = self.session.peer_info(peer_id)
         if peer is None:
             peer = self.session.assign_peer(peer_id, kind=kind, preferred_role=preferred_role)
