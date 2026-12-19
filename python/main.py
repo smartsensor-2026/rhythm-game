@@ -1,8 +1,10 @@
+import atexit
 import json
 import os
 from arduino.app_utils import App, Bridge
 from game_session import GameSession
 from peer_hub import PeerHub
+from p2_room_relay import P2RoomRelay
 from webrtc import WebRTCBridge
 
 SIGNALING_URL = os.getenv(
@@ -10,12 +12,9 @@ SIGNALING_URL = os.getenv(
     "https://rhythm-game-client.vercel.app/api/signal",
 )
 DEVICE_ROLE = os.getenv("DEVICE_ROLE", "P1").strip().upper()
-HOST_ROOM_CODE = os.getenv("HOST_ROOM_CODE", "").strip().upper()
 
 if DEVICE_ROLE not in ("P1", "P2"):
     raise ValueError("DEVICE_ROLE must be P1 or P2.")
-if DEVICE_ROLE == "P2" and not HOST_ROOM_CODE:
-    raise ValueError("HOST_ROOM_CODE is required when DEVICE_ROLE=P2.")
 
 session = GameSession() if DEVICE_ROLE == "P1" else None
 hub = PeerHub(session) if session is not None else None
@@ -25,12 +24,7 @@ sensor_sample_sequence = 0
 bridge = WebRTCBridge(
     signaling_url=SIGNALING_URL,
     auto_reconnect=True,
-    room_code=HOST_ROOM_CODE if DEVICE_ROLE == "P2" else None,
 )
-
-
-def send_guest_input(packet, channel="reliable"):
-    bridge.send(json.dumps(packet, separators=(",", ":")), channel=channel)
 
 
 def send_to_browser(peer_id, payload):
@@ -54,11 +48,30 @@ def send_to_browser(peer_id, payload):
     bridge.send(payload, channel=channel, peer_id=peer_id)
 
 
+def relay_to_local_browsers(payload, channel, peer_id=None):
+    peer_ids = [peer_id] if peer_id else list(connected_peers)
+    for target_peer_id in peer_ids:
+        if target_peer_id in connected_peers:
+            bridge.send(payload, channel=channel, peer_id=target_peer_id)
+
+
+def send_room_status(peer_id, payload):
+    relay_to_local_browsers(payload, "reliable", peer_id=peer_id)
+
+
+relay = P2RoomRelay(
+    bridge_factory=WebRTCBridge,
+    signaling_url=SIGNALING_URL,
+    forward_to_browser=relay_to_local_browsers,
+    send_status=send_room_status,
+)
+atexit.register(relay.stop)
+
+
 @bridge.on_ready
 def on_ready(code: str):
     print(f"[WebRTC] Room Ready: {code}")
-    if DEVICE_ROLE == "P1":
-        Bridge.call("show_room_code", code)
+    Bridge.call("show_room_code", code)
 
 
 @bridge.on_connect
@@ -68,11 +81,6 @@ def on_connect(peer_id: str):
 
     if DEVICE_ROLE == "P2":
         Bridge.call("show_room_code", "P2")
-        send_guest_input({
-            "type": "lobby_join",
-            "kind": "arduino",
-            "preferred_role": "P2",
-        })
         return
 
     Bridge.call("show_room_code", "OK")
@@ -92,14 +100,16 @@ def on_disconnect(peer_id: str):
         hub.unregister_peer(peer_id)
         if not connected_peers and bridge.room_code:
             Bridge.call("show_room_code", bridge.room_code)
-    else:
-        Bridge.call("show_room_code", "--")
+    elif not connected_peers and bridge.room_code:
+        Bridge.call("show_room_code", bridge.room_code)
 
 
 @bridge.on_message
 def on_message(data: str, channel: str, peer_id: str):
     if channel != "fast":
         print(f"[WebRTC:{peer_id} <-] ({channel}) {data}")
+    if DEVICE_ROLE == "P2" and relay.handle_local_message(peer_id, data, channel):
+        return
     if DEVICE_ROLE == "P1" and hub.handle_message(peer_id, data):
         return
     Bridge.call("on_web_cmd", data)
@@ -108,7 +118,10 @@ def on_message(data: str, channel: str, peer_id: str):
 def on_analog_input(data: str):
     global sensor_sample_sequence
 
-    if not bridge.is_connected:
+    if DEVICE_ROLE == "P1":
+        if not bridge.is_connected:
+            return
+    elif not relay.is_connected:
         return
     try:
         sample = json.loads(data)
@@ -122,7 +135,7 @@ def on_analog_input(data: str):
         hub.handle_local_analog(sample.get("x"), sample.get("y"), sample.get("power"))
     else:
         sensor_sample_sequence += 1
-        send_guest_input({
+        relay.send_sensor_input({
             "type": "sensor_input",
             "event": "analog",
             "sequence": sensor_sample_sequence,
@@ -133,21 +146,21 @@ def on_analog_input(data: str):
 
 
 def on_shock_hit():
-    if not bridge.is_connected:
-        return
     if DEVICE_ROLE == "P1":
+        if not bridge.is_connected:
+            return
         hub.handle_local_fire()
-    else:
-        send_guest_input({"type": "sensor_input", "event": "fire"})
+    elif relay.is_connected:
+        relay.send_sensor_input({"type": "sensor_input", "event": "fire"})
 
 
 def on_jump():
-    if not bridge.is_connected:
-        return
     if DEVICE_ROLE == "P1":
+        if not bridge.is_connected:
+            return
         hub.handle_local_jump()
-    else:
-        send_guest_input({"type": "sensor_input", "event": "jump"})
+    elif relay.is_connected:
+        relay.send_sensor_input({"type": "sensor_input", "event": "jump"})
 
 
 Bridge.provide("on_hit", on_shock_hit)

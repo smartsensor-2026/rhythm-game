@@ -20,14 +20,18 @@ host ignores late samples instead of applying stale controls.
 When the last browser disconnects, the host returns the match to the lobby while
 keeping connected Arduino peers registered.
 
-Run the same `main.py` program on both Arduino boards:
+Run the same `main.py` program on both Arduino boards. Set `DEVICE_ROLE=P1` on
+the host board and `DEVICE_ROLE=P2` on the second board; no host room code needs
+to be configured on either board.
 
-- Host board: set `DEVICE_ROLE=P1`. Its LED matrix displays the room code until a
-  WebRTC peer connects, then displays `OK`; it returns to the room code after
-  the last peer disconnects.
-- P2 board: set `DEVICE_ROLE=P2` and `HOST_ROOM_CODE` to the host's room code.
-- Both browsers: enter that same room code. Select `versus-arduino` in the
-  lobby before starting the match.
+1. Connect the P1 browser to the P1 Arduino's two-character device code.
+2. Connect the P2 browser to the P2 Arduino's separate two-character device
+   code.
+3. In the P1 browser, create a game lobby and share its four-character code.
+4. Enter that game lobby code in the P2 browser. The P2 browser sends the
+   host's device code to its local P2 Arduino, which opens a second WebRTC
+   connection to P1 and relays P2 inputs and authoritative game state.
+5. Select `versus-arduino` and start the match from the P1 browser.
 
 `remote_arduino.py` is retained for older deployments; new deployments should
 use `main.py` on both boards and configure `DEVICE_ROLE` per board.
@@ -50,8 +54,8 @@ python mock_device.py --server --seed 1
 The process emits an initial state and accepts `game_settings`, `sensor_input`
 (`analog`, `jump`, or `fire`), and bot `game_command` JSON Lines on stdin.
 Analog sensor messages contain raw `x`, `y`, and `power` values from 0 to 1023.
-Run the focused tests with:
+Run the Python tests with:
 
 ```powershell
-python -m unittest -v test_game_engine.py test_sensor_controller.py
+python -m unittest discover -s . -p 'test_*.py'
 ```
