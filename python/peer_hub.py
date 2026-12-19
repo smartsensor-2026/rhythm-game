@@ -217,6 +217,8 @@ class PeerHub:
         self.broadcast(packet)
 
     def _apply_sensor_analog(self, peer_id, x, y, power, now=None):
+        if self.session.phase != "playing":
+            return
         if self.shot_in_flight():
             return
         controller = self.session.controller_for(peer_id)

@@ -320,5 +320,14 @@ class ShotLockTests(unittest.TestCase):
         self.assertFalse(hub.shot_in_flight())
 
 
+    def test_analog_input_is_ignored_while_in_lobby(self):
+        self.hub.register_peer(
+            "browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator"
+        )
+        self.browser_messages.clear()
+        self.hub.handle_local_analog(1023, 512, None, now=1.0)
+        self.assertEqual(self.browser_messages, [])
+
+
 if __name__ == "__main__":
     unittest.main()
