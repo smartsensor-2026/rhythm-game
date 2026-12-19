@@ -100,6 +100,10 @@ class PeerHub:
         self.broadcast(self.session.lobby_state())
 
     def _handle_lobby_start(self, peer_id, message):
+        if self.session.phase == "playing":
+            self.broadcast(self.session.lobby_state())
+            self.broadcast(self.session.game.message())
+            return
         seed = message.get("seed")
         try:
             packet = self.session.start_match(seed=seed)

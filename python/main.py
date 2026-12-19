@@ -43,6 +43,14 @@ def send_to_browser(peer_id, payload):
         and event.get("type") in ("moved", "aim_changed", "power_changed")
     ):
         channel = "fast"
+    if packet.get("type") == "lobby_state" or (
+        packet.get("type") == "game_state" and event is None
+    ):
+        print(
+            f"[WebRTC:{peer_id} ->] {packet.get('type')} "
+            f"phase={packet.get('phase', 'unknown')} "
+            f"sequence={packet.get('sequence', 'unknown')} channel={channel}"
+        )
     bridge.send(payload, channel=channel, peer_id=peer_id)
 
 

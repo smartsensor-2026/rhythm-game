@@ -150,6 +150,26 @@ class PeerHubTests(unittest.TestCase):
 
         self.assertEqual(self.session.game.state["players"]["P2"]["power"], 100)
 
+    def test_repeated_lobby_start_resends_state_without_restarting_match(self):
+        self.hub.register_peer(
+            "browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator"
+        )
+        self.hub.handle_message(
+            "browser-1", json.dumps({"type": "lobby_start", "seed": 42})
+        )
+        self.hub.handle_local_fire()
+        turn_before = self.session.game.state["turn"]
+
+        self.hub.handle_message(
+            "browser-1", json.dumps({"type": "lobby_start", "seed": 7})
+        )
+
+        self.assertEqual(self.session.game.state["turn"], turn_before)
+        self.assertEqual(self.session.game.state["seed"], 42)
+        decoded = self._decode(self.browser_messages)
+        self.assertEqual(decoded[-1]["type"], "game_state")
+        self.assertEqual(decoded[-1]["state"]["turn"], turn_before)
+
 
 if __name__ == "__main__":
     unittest.main()

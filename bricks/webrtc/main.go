@@ -120,9 +120,13 @@ func (c *Channels) send(cmd InCmd) {
 	defer c.mu.Unlock()
 
 	if cmd.Channel == "reliable" {
-		if c.reliable != nil &&
-			c.reliable.ReadyState() == webrtc.DataChannelStateOpen {
-			_ = c.reliable.SendText(cmd.Data)
+		if c.reliable == nil ||
+			c.reliable.ReadyState() != webrtc.DataChannelStateOpen {
+			fmt.Fprintf(os.Stderr, "[WebRTC:%s] reliable send skipped: channel not open\n", c.peerID)
+			return
+		}
+		if err := c.reliable.SendText(cmd.Data); err != nil {
+			fmt.Fprintf(os.Stderr, "[WebRTC:%s] reliable send failed: %v\n", c.peerID, err)
 		}
 		return
 	}
@@ -387,8 +391,50 @@ func runCreateSession(
 		}()
 	}
 
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stdinClosed:
+				return
+			case <-ticker.C:
+			}
+
+			resp, err := client.Get(
+				fmt.Sprintf("%s/joins?room=%s",
+					signalingURL,
+					url.QueryEscape(roomCode),
+				),
+			)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "[rtc-bridge] join poll failed: %v\n", err)
+				continue
+			}
+			if resp.StatusCode != http.StatusOK {
+				if resp.StatusCode != http.StatusNotFound {
+					fmt.Fprintf(os.Stderr, "[rtc-bridge] join poll returned %s\n", resp.Status)
+				}
+				resp.Body.Close()
+				continue
+			}
+			var pending struct {
+				Peers []string `json:"peers"`
+			}
+			err = json.NewDecoder(resp.Body).Decode(&pending)
+			resp.Body.Close()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "[rtc-bridge] invalid join response: %v\n", err)
+				continue
+			}
+			for _, peerID := range pending.Peers {
+				if peerID != "" {
+					startPeer(peerID)
+				}
+			}
+		}
+	}()
+
 	for {
 		select {
 		case <-stdinClosed:
@@ -404,6 +450,8 @@ func runCreateSession(
 			if cmd.PeerID != "" {
 				if channels := peerChannels[cmd.PeerID]; channels != nil {
 					channels.send(cmd)
+				} else {
+					fmt.Fprintf(os.Stderr, "[rtc-bridge] send target peer unavailable: %s\n", cmd.PeerID)
 				}
 			} else {
 				for _, channels := range peerChannels {
@@ -411,39 +459,6 @@ func runCreateSession(
 				}
 			}
 			peerMu.RUnlock()
-		case <-ticker.C:
-		}
-
-		resp, err := client.Get(
-			fmt.Sprintf("%s/joins?room=%s",
-				signalingURL,
-				url.QueryEscape(roomCode),
-			),
-		)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "[rtc-bridge] join poll failed: %v\n", err)
-			continue
-		}
-		if resp.StatusCode != http.StatusOK {
-			if resp.StatusCode != http.StatusNotFound {
-				fmt.Fprintf(os.Stderr, "[rtc-bridge] join poll returned %s\n", resp.Status)
-			}
-			resp.Body.Close()
-			continue
-		}
-		var pending struct {
-			Peers []string `json:"peers"`
-		}
-		err = json.NewDecoder(resp.Body).Decode(&pending)
-		resp.Body.Close()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "[rtc-bridge] invalid join response: %v\n", err)
-			continue
-		}
-		for _, peerID := range pending.Peers {
-			if peerID != "" {
-				startPeer(peerID)
-			}
 		}
 	}
 }
