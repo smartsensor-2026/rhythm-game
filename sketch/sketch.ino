@@ -10,7 +10,6 @@ const int ENCODER_DT_PIN = 5;
 const int JUMP_PIN = 3;
 const int JOYSTICK_X_PIN = A0;
 const int JOYSTICK_Y_PIN = A1;
-const unsigned long ENCODER_DEBOUNCE_MS = 5;
 const unsigned long DEBOUNCE_MS = 50;
 const unsigned long SENSOR_SAMPLE_INTERVAL_MS = 50;
 unsigned long lastFireTime = 0;
@@ -20,18 +19,37 @@ unsigned long lastJumpTime = 0;
 volatile bool firePending = false;
 volatile bool jumpPending = false;
 volatile bool samplePending = false;
-volatile int encoderSteps = 0;
-volatile unsigned long lastEncoderTime = 0;
 struct k_timer sampleTimer;
 
 void onFireInterrupt() { firePending = true; }
 void onJumpInterrupt() { jumpPending = true; }
 void onSampleTimer(struct k_timer *timer) { samplePending = true; }
+
+const int8_t ENCODER_TABLE[16] = {
+   0,  1, -1,  0,
+  -1,  0,  0,  1,
+   1,  0,  0, -1,
+   0, -1,  1,  0
+};
+
+volatile uint8_t lastEncoderState = 0;
+volatile int8_t encoderAccum = 0;
+volatile int encoderSteps = 0;
+
 void onEncoderInterrupt() {
-  unsigned long now = millis();
-  if (now - lastEncoderTime < ENCODER_DEBOUNCE_MS) return;
-  lastEncoderTime = now;
-  encoderSteps += digitalRead(ENCODER_DT_PIN) == HIGH ? 1 : -1;
+  uint8_t state = (digitalRead(ENCODER_CLK_PIN) << 1) | digitalRead(ENCODER_DT_PIN);
+  uint8_t idx = ((lastEncoderState << 2) | state) & 0x0F;
+  lastEncoderState = state;
+  encoderAccum += ENCODER_TABLE[idx];
+
+  // KY-040 등 일반 엔코더는 한 클릭당 4상태 변화 (2상태 엔코더면 4 -> 2)
+  if (encoderAccum >= 4) {
+    encoderAccum = 0;
+    encoderSteps++;
+  } else if (encoderAccum <= -4) {
+    encoderAccum = 0;
+    encoderSteps--;
+  }
 }
 
 uint8_t frame[8][13] = {0};
@@ -118,9 +136,13 @@ void setup() {
   Bridge.provide("show_room_code", show_room_code);
   Bridge.provide("on_web_cmd", on_web_cmd);
 
+  lastEncoderState = (digitalRead(ENCODER_CLK_PIN) << 1) | digitalRead(ENCODER_DT_PIN);
+
   attachInterrupt(digitalPinToInterrupt(FIRE_PIN), onFireInterrupt, FALLING);
   attachInterrupt(digitalPinToInterrupt(JUMP_PIN), onJumpInterrupt, FALLING);
-  attachInterrupt(digitalPinToInterrupt(ENCODER_CLK_PIN), onEncoderInterrupt, FALLING);
+  attachInterrupt(digitalPinToInterrupt(ENCODER_CLK_PIN), onEncoderInterrupt, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(ENCODER_DT_PIN), onEncoderInterrupt, CHANGE);
+
   k_timer_init(&sampleTimer, onSampleTimer, NULL);
   k_timer_start(&sampleTimer, K_MSEC(SENSOR_SAMPLE_INTERVAL_MS), K_MSEC(SENSOR_SAMPLE_INTERVAL_MS));
 }
