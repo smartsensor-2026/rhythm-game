@@ -48,9 +48,53 @@ def is_p2():
     return device_role == "P2"
 
 
+last_hud_payload = None
+last_relayed_game_state = None
+
+
+def format_game_hud(state, my_role):
+    """8x13 LED 매트릭스 HUD 문자열 생성. 로비이거나 유효하지 않으면 None."""
+    if not isinstance(state, dict):
+        return None
+    status = state.get("status")
+    if status == "game_over":
+        if state.get("draw"):
+            return "DR"
+        winner = state.get("winner")
+        if winner == my_role:
+            return "WI"
+        return "LO" if winner in ("P1", "P2") else None
+    if status not in ("player_turn", "projectile"):
+        return None
+    players = state.get("players")
+    if not isinstance(players, dict):
+        return None
+    me = players.get(my_role)
+    if not isinstance(me, dict):
+        return None
+    hp = int(me.get("hp", 0))
+    power = int(me.get("power", 0))
+    items = me.get("items") or []
+    item_count = min(2, len(items)) if isinstance(items, list) else 0
+    shield = 1 if me.get("shield") else 0
+    boost = 1 if me.get("boost") else 0
+    my_turn = 1 if state.get("active_player") == my_role else 0
+    return f"{hp},{power},{item_count},{shield},{boost},{my_turn}"
+
+
 def show_on_matrix(text):
     # MCU 호출은 잠금 밖에서 한다 (MCU가 센서 값을 보내며 기다리는 중이면 서로 막힐 수 있음)
+    global last_hud_payload
+    last_hud_payload = None
     Bridge.call("show_room_code", text)
+
+
+def show_hud_if_changed(payload):
+    global last_hud_payload
+    if not payload or payload == last_hud_payload:
+        return
+    last_hud_payload = payload
+    Bridge.call("show_game_hud", payload)
 
 
 def send_to_browser(peer_id, payload):
@@ -89,6 +133,13 @@ def send_to_browser(peer_id, payload):
 
 
 def relay_to_local_browsers(payload, channel, peer_id=None):
+    global last_relayed_game_state
+    try:
+        packet = json.loads(payload)
+        if packet.get("type") == "game_state" and isinstance(packet.get("state"), dict):
+            last_relayed_game_state = packet["state"]
+    except (ValueError, TypeError, AttributeError):
+        pass
     peer_ids = [peer_id] if peer_id else list(connected_peers)
     for target_peer_id in peer_ids:
         if target_peer_id in connected_peers:
@@ -140,7 +191,8 @@ def switch_to_p2_mode(reason="game_room_join"):
 
 
 def reset_to_p1_mode():
-    global device_role
+    global device_role, last_relayed_game_state
+    last_relayed_game_state = None
     if device_role == "P1":
         return False
     relay.stop()
@@ -374,9 +426,17 @@ def on_power_encoder(direction: int):
 
 def game_tick():
     # 점프 중에는 20번/초로 탱크 높이를 브라우저에 보낸다 (P1 보드만, fast 채널)
+    hud_payload = None
     with state_lock:
-        if not is_p2() and hub_peers:
-            hub.broadcast_airborne_state()
+        if not is_p2():
+            if hub_peers:
+                hub.broadcast_airborne_state()
+            if session.phase == "playing":
+                hud_payload = format_game_hud(session.game.state, "P1")
+        elif relay.is_connected and last_relayed_game_state is not None:
+            hud_payload = format_game_hud(last_relayed_game_state, "P2")
+    if hud_payload:
+        show_hud_if_changed(hud_payload)
     time.sleep(0.05)
 
 
