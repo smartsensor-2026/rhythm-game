@@ -217,5 +217,20 @@ class P2RoomRelayTests(unittest.TestCase):
         self.assertEqual(replayed_types, ["lobby_state", "game_state"])
 
 
+    def test_upstream_disconnect_clears_cached_states(self):
+        self._send_local({"type": "game_room_join", "host_device_room_id": "AB"})
+        upstream = self.bridges[0]
+        upstream.connect("host")
+        upstream.receive(json.dumps({"type": "lobby_state", "phase": "playing", "peers": []}), "reliable", "host")
+        upstream.receive(json.dumps({"type": "game_state", "state": {"turn": 3}}), "reliable", "host")
+
+        upstream.connected = False
+        upstream.disconnect_callback("host")
+
+        self.browser_messages.clear()
+        self.relay._replay_latest_states("browser-2")
+        self.assertEqual(self.browser_messages, [])
+
+
 if __name__ == "__main__":
     unittest.main()

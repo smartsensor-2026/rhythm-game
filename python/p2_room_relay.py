@@ -126,6 +126,7 @@ class P2RoomRelay:
 
     def _on_disconnect(self, upstream, peer_id):
         if upstream is self.upstream:
+            self._latest_states = {}
             self._send_status(None, "connecting", "P1 Arduino 연결이 끊겼습니다. 재연결 중입니다.")
 
     def _on_message(self, upstream, data, channel, peer_id):

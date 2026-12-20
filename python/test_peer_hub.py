@@ -247,6 +247,29 @@ class PeerHubTests(unittest.TestCase):
         self.assertEqual(decoded[-1]["type"], "game_state")
         self.assertEqual(decoded[-1]["state"]["turn"], turn_before)
 
+    def test_p2_arduino_disconnect_resets_versus_arduino_match(self):
+        self.hub.register_peer(
+            "browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator"
+        )
+        self.hub.register_peer(
+            "arduino-p2", self.p2_messages.append, kind="arduino", preferred_role="P2"
+        )
+        self.hub.handle_message(
+            "browser-1",
+            json.dumps({"type": "lobby_settings", "game_mode": "versus-arduino"}),
+        )
+        self.hub.handle_message(
+            "browser-1", json.dumps({"type": "lobby_start", "seed": 42})
+        )
+        self.browser_messages.clear()
+
+        self.hub.unregister_peer("arduino-p2")
+
+        self.assertEqual(self.session.phase, "lobby")
+        decoded = [json.loads(msg) for msg in self.browser_messages]
+        self.assertEqual([msg["type"] for msg in decoded], ["lobby_state", "game_state"])
+        self.assertEqual(decoded[0]["phase"], "lobby")
+
     def test_disconnect_last_browser_resets_match_and_preserves_arduino_peer(self):
         self.hub.register_peer(
             "browser-1", self.browser_messages.append, kind="browser", preferred_role="spectator"
