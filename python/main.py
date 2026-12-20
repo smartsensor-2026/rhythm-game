@@ -339,6 +339,19 @@ def on_jump():
     relay.send_sensor_input({"type": "sensor_input", "event": "jump"})
 
 
+def on_item():
+    # 조이스틱 누르기: 가장 먼저 먹은 아이템 사용
+    cleanup_stale_peers()
+    if not local_ready():
+        return
+    print(f"[Sensors] Item button role={device_role}.")
+    with state_lock:
+        if not is_p2():
+            hub.handle_local_item()
+            return
+    relay.send_sensor_input({"type": "sensor_input", "event": "item"})
+
+
 def on_power_encoder(direction: int):
     cleanup_stale_peers()
     if not SENSORS_ENABLED:
@@ -370,5 +383,6 @@ def game_tick():
 Bridge.provide("on_hit", on_shock_hit)
 Bridge.provide("on_analog_input", on_analog_input)
 Bridge.provide("on_jump", on_jump)
+Bridge.provide("on_item", on_item)
 Bridge.provide("on_power_encoder", on_power_encoder)
 App.run(user_loop=game_tick)
