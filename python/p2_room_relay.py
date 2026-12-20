@@ -17,7 +17,7 @@ class P2RoomRelay:
         self.send_status = send_status
         self.upstream = None
         self.room_code = None
-        self._latest_states = []
+        self._latest_states = {}
 
     @property
     def is_connected(self):
@@ -60,11 +60,11 @@ class P2RoomRelay:
         return False
 
     def join_room(self, room_code):
-        if self.room_code == room_code:
+        if self.room_code == room_code and self.is_connected:
             return
 
         self._stop_upstream()
-        self._latest_states = []
+        self._latest_states = {}
         upstream = self.bridge_factory(
             signaling_url=self.signaling_url,
             auto_reconnect=True,
@@ -126,6 +126,7 @@ class P2RoomRelay:
 
     def _on_disconnect(self, upstream, peer_id):
         if upstream is self.upstream:
+            self._latest_states = {}
             self._send_status(None, "connecting", "P1 Arduino 연결이 끊겼습니다. 재연결 중입니다.")
 
     def _on_message(self, upstream, data, channel, peer_id):
@@ -136,7 +137,7 @@ class P2RoomRelay:
         except json.JSONDecodeError:
             message = None
         if isinstance(message, dict) and message.get("type") in ("lobby_state", "game_state"):
-            self._latest_states = [(data, channel)]
+            self._latest_states[message["type"]] = (data, channel)
         self.forward_to_browser(data, channel)
 
     def _on_error(self, upstream, error):
@@ -144,8 +145,11 @@ class P2RoomRelay:
             self._send_status(None, "error", error)
 
     def _replay_latest_states(self, peer_id=None):
-        for data, channel in self._latest_states:
-            self.forward_to_browser(data, channel, peer_id)
+        for key in ("lobby_state", "game_state"):
+            entry = self._latest_states.get(key)
+            if entry is not None:
+                data, channel = entry
+                self.forward_to_browser(data, channel, peer_id)
 
     def _send_status(self, peer_id, status, error=None):
         message = {"type": "game_room_status", "status": status}

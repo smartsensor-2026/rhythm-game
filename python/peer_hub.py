@@ -22,6 +22,7 @@ class PeerHub:
 
     def register_peer(self, peer_id, send_fn, kind="browser", preferred_role=None):
         self._senders[peer_id] = send_fn
+        self._sensor_sequences.pop(peer_id, None)
         peer = self.session.peer_info(peer_id)
         if peer is None:
             peer = self.session.assign_peer(peer_id, kind=kind, preferred_role=preferred_role)
@@ -34,12 +35,23 @@ class PeerHub:
         self._sensor_sequences.pop(peer_id, None)
         peer = self.session.peer_info(peer_id)
         self.session.remove_peer(peer_id)
-        if peer and peer["kind"] == "browser" and not any(
+        last_browser_left = peer and peer["kind"] == "browser" and not any(
             connected_peer["kind"] == "browser"
             for connected_peer in self.session.lobby_state()["peers"]
-        ):
+        )
+        p2_arduino_left_match = (
+            peer
+            and peer["kind"] == "arduino"
+            and peer["role"] == "P2"
+            and self.session.phase == "playing"
+            and self.session.game_mode == "versus-arduino"
+        )
+        should_reset = bool(last_browser_left or p2_arduino_left_match)
+        if should_reset:
             self.session.reset_match()
         self.broadcast(self.session.lobby_state())
+        if should_reset:
+            self.broadcast(self.session.game.message())
 
     def send_to(self, peer_id, packet):
         send_fn = self._senders.get(peer_id)
@@ -217,6 +229,8 @@ class PeerHub:
         self.broadcast(packet)
 
     def _apply_sensor_analog(self, peer_id, x, y, power, now=None):
+        if self.session.phase != "playing":
+            return
         if self.shot_in_flight():
             return
         controller = self.session.controller_for(peer_id)

@@ -128,10 +128,11 @@ def register_hub_peer(peer_id):
 
 
 def switch_to_p2_mode(reason="game_room_join"):
-    global device_role
+    global device_role, sensor_sample_sequence
     if is_p2():
         return False
     device_role = "P2"
+    sensor_sample_sequence = 0
     print(f"[Role] Switched to P2 relay mode: {reason}")
     for target_peer_id in list(hub_peers):
         hub.unregister_peer(target_peer_id)
@@ -140,11 +141,12 @@ def switch_to_p2_mode(reason="game_room_join"):
 
 
 def reset_to_p1_mode():
-    global device_role
+    global device_role, sensor_sample_sequence
     if device_role == "P1":
         return False
     relay.stop()
     device_role = "P1"
+    sensor_sample_sequence = 0
     print("[Role] Reset to P1 host mode.")
     return True
 

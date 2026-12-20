@@ -189,5 +189,48 @@ class P2RoomRelayTests(unittest.TestCase):
         ])
 
 
+    def test_rejoin_same_room_code_recreates_upstream_when_disconnected(self):
+        self._send_local({"type": "game_room_join", "host_device_room_id": "AB"})
+        first = self.bridges[0]
+        first.connected = False
+
+        self._send_local({"type": "game_room_join", "host_device_room_id": "AB"})
+
+        self.assertEqual(len(self.bridges), 2)
+        self.assertTrue(first.stopped)
+        self.assertEqual(self.bridges[1].options["room_code"], "AB")
+
+    def test_replay_preserves_both_lobby_state_and_game_state(self):
+        self._send_local({"type": "game_room_join", "host_device_room_id": "AB"})
+        upstream = self.bridges[0]
+        upstream.connect("host")
+        lobby = json.dumps({"type": "lobby_state", "phase": "lobby", "peers": []})
+        game = json.dumps({"type": "game_state", "state": {"turn": 2}})
+        upstream.receive(lobby, "reliable", "host")
+        upstream.receive(game, "reliable", "host")
+
+        self.browser_messages.clear()
+        self.relay._replay_latest_states("browser-2")
+        replayed_types = [
+            msg["type"] for msg, _, target in self.browser_messages if target == "browser-2"
+        ]
+        self.assertEqual(replayed_types, ["lobby_state", "game_state"])
+
+
+    def test_upstream_disconnect_clears_cached_states(self):
+        self._send_local({"type": "game_room_join", "host_device_room_id": "AB"})
+        upstream = self.bridges[0]
+        upstream.connect("host")
+        upstream.receive(json.dumps({"type": "lobby_state", "phase": "playing", "peers": []}), "reliable", "host")
+        upstream.receive(json.dumps({"type": "game_state", "state": {"turn": 3}}), "reliable", "host")
+
+        upstream.connected = False
+        upstream.disconnect_callback("host")
+
+        self.browser_messages.clear()
+        self.relay._replay_latest_states("browser-2")
+        self.assertEqual(self.browser_messages, [])
+
+
 if __name__ == "__main__":
     unittest.main()
