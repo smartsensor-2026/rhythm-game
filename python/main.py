@@ -28,6 +28,20 @@ hub = PeerHub(session)
 # 웹 화면의 포탄 애니메이션 시간과 같게 (GameCanvas.tsx)
 hub.shot_frame_seconds = 0.04
 hub.explosion_seconds = 0.45
+
+
+def play_hit_sound(delay):
+    # 화면의 포탄이 터지는 순간에 맞춰 부저를 울린다
+    def ring():
+        print("[Buzzer] hit")
+        Bridge.call("play_hit")
+
+    timer = threading.Timer(delay, ring)
+    timer.daemon = True
+    timer.start()
+
+
+hub.on_damage = play_hit_sound
 connected_peers = set()
 hub_peers = set()            # 이 보드의 게임(hub)에 등록된 피어
 peer_last_seen = {}

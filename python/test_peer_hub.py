@@ -319,6 +319,19 @@ class ShotLockTests(unittest.TestCase):
         hub.handle_message("b", '{"type":"game_command","action":"restart"}')
         self.assertFalse(hub.shot_in_flight())
 
+class HitSoundTests(unittest.TestCase):
+    def test_buzzer_is_requested_only_when_someone_takes_damage(self):
+        hub = PeerHub(GameSession())
+        calls = []
+        hub.on_damage = calls.append
+
+        for damage in ({"P1": 0, "P2": 0}, {"P1": 0, "P2": 40}):
+            hub.broadcast({"type": "shot", "event": {
+                "type": "shot_resolved", "trace": [[0, 0]], "damage": damage,
+            }})
+
+        self.assertEqual(len(calls), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

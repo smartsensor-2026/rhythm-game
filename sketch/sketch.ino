@@ -147,6 +147,8 @@ struct Glyph {
 };
 
 const Glyph FONT[] = {
+  {'1', {0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110}},
+  {'5', {0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110}},
   {'A', {0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001}},
   {'C', {0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110}},
   {'D', {0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110}},
@@ -200,10 +202,80 @@ void drawTwoChars(char c1, char c2) {
   matrix.renderBitmap(frame, 8, 13);
 }
 
+String roomCode = "--";  // 효과음 시험이 끝나면 다시 표시
+
 // Python Bridge에서 호출하는 함수
 void show_room_code(String code) {
   if (code.length() >= 2) {
+    roomCode = code;
     drawTwoChars(code.charAt(0), code.charAt(1));
+  }
+}
+
+// 부저: 신호 → D8, GND → GND
+const int BUZZER_PIN = 8;
+const int HIT_SOUND = 1;          // 고른 효과음 번호 (1~6)
+const bool SOUND_TEST = false;    // true면 켠 뒤 1~6번을 차례로 3바퀴 들려준다
+
+// {주파수(Hz), 길이(ms)}, 주파수 0은 쉼, 길이 0은 끝
+struct Note { int freq; int ms; };
+const Note SOUND_1[] = {{1200, 120}, {500, 230}, {0, 0}};                                   // 삑-뿍
+const Note SOUND_2[] = {{300, 60}, {200, 60}, {120, 60}, {80, 250}, {0, 0}};                // 쿵 (폭발)
+const Note SOUND_3[] = {{988, 90}, {1319, 300}, {0, 0}};                                    // 코인
+const Note SOUND_4[] = {{1500, 50}, {1200, 50}, {900, 50}, {700, 50}, {500, 50}, {300, 150}, {0, 0}};  // 피융
+const Note SOUND_5[] = {{800, 80}, {0, 40}, {800, 80}, {0, 40}, {800, 80}, {0, 0}};         // 삐삐삐
+const Note SOUND_6[] = {{523, 90}, {659, 90}, {784, 90}, {1047, 250}, {0, 0}};              // 빠라밤
+const Note *const SOUNDS[] = {SOUND_1, SOUND_2, SOUND_3, SOUND_4, SOUND_5, SOUND_6};
+const int SOUND_COUNT = 6;
+
+volatile bool hitSoundPending = false;
+const Note *note = NULL;  // 지금 내는 음, NULL이면 조용함
+unsigned long noteStartedAt = 0;
+int testPlayed = 0;
+unsigned long lastTestAt = 0;
+
+void play_hit() {
+  hitSoundPending = true;
+}
+
+void startNote() {
+  noteStartedAt = millis();
+  if (note->ms == 0) {
+    noTone(BUZZER_PIN);
+    note = NULL;
+  } else if (note->freq == 0) {
+    noTone(BUZZER_PIN);
+  } else {
+    tone(BUZZER_PIN, note->freq);
+  }
+}
+
+void playSound(int number) {
+  note = SOUNDS[number - 1];
+  startNote();
+}
+
+// loop()를 멈추지 않고 음을 차례로 낸다
+void updateBuzzer() {
+  unsigned long now = millis();
+  if (hitSoundPending) {
+    hitSoundPending = false;
+    playSound(HIT_SOUND);
+  }
+  if (note != NULL && now - noteStartedAt >= (unsigned long)note->ms) {
+    note++;
+    startNote();
+  }
+  // 시험 모드: 3초 간격으로 다음 번호
+  if (SOUND_TEST && testPlayed < SOUND_COUNT * 3 && now - lastTestAt >= 3000) {
+    lastTestAt = now;
+    int number = testPlayed % SOUND_COUNT + 1;
+    testPlayed++;
+    drawTwoChars('-', '0' + number);
+    playSound(number);
+  } else if (SOUND_TEST && testPlayed == SOUND_COUNT * 3 && now - lastTestAt >= 3000) {
+    testPlayed++;
+    drawTwoChars(roomCode.charAt(0), roomCode.charAt(1));
   }
 }
 
@@ -217,12 +289,14 @@ void setup() {
   pinMode(ITEM_PIN, INPUT_PULLUP);   // 조이스틱 SW에는 풀업 저항이 없어서 내부 풀업 사용
   pinMode(ENCODER_CLK_PIN, INPUT_PULLUP);
   pinMode(ENCODER_DT_PIN, INPUT_PULLUP);
+  pinMode(BUZZER_PIN, OUTPUT);
   matrix.begin();
   drawTwoChars('-', '-');
 
   Bridge.begin();
   Bridge.provide("show_room_code", show_room_code);
   Bridge.provide("on_web_cmd", on_web_cmd);
+  Bridge.provide("play_hit", play_hit);
 
   lastEncoderState = (digitalRead(ENCODER_CLK_PIN) << 1) | digitalRead(ENCODER_DT_PIN);
   calibrateJoystick();
@@ -238,6 +312,7 @@ void setup() {
 
 void loop() {
   Bridge.update();
+  updateBuzzer();
   if (firePending) {
     firePending = false;
     Bridge.call("on_hit");

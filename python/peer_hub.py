@@ -71,11 +71,15 @@ class PeerHub:
     def shot_in_flight(self):
         return time.monotonic() < self._busy_until
 
+    on_damage = None  # 누군가 데미지를 입으면 on_damage(터질 때까지 남은 초)
+
     def broadcast(self, packet):
         event = packet.get("event")
         if isinstance(event, dict) and event.get("type") == "shot_resolved":
             flight = (len(event["trace"]) - 1) * self.shot_frame_seconds
             self._busy_until = time.monotonic() + flight + self.explosion_seconds
+            if self.on_damage and any(event.get("damage", {}).values()):
+                self.on_damage(flight)
         encoded = self._encode(packet)
         for send_fn in list(self._senders.values()):
             send_fn(encoded)
